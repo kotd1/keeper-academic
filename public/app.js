@@ -572,7 +572,7 @@ function renderArticles(articles) {
     const done = isDone(article);
     const doneTitle = doneLabel(done);
     return `
-    <div class="article-card${selectedIds.has(article.id) ? ' selected' : ''}" data-id="${article.id}">
+    <div class="article-card${selectedIds.has(article.id) ? ' selected' : ''}" data-id="${article.id}" dir="${textDir(`${article.title} ${article.excerpt || article.abstract || ''}`)}">
       <input type="checkbox" class="card-select" tabindex="-1" aria-label="Select “${escapeHtml(article.title)}”" ${selectedIds.has(article.id) ? 'checked' : ''} />
       <div class="article-header">
         <h3 class="article-title">${escapeHtml(article.title)}</h3>
@@ -588,7 +588,7 @@ function renderArticles(articles) {
         ${statusBadge}
       </div>
       <div class="article-excerpt">${escapeHtml(truncate(article.excerpt || article.abstract || '', 200))}</div>
-      ${article.note ? `<div class="article-note"><span class="article-note-label">Your take</span> ${escapeHtml(truncate(article.note, 240))}</div>` : ''}
+      ${article.note ? `<div class="article-note" dir="${textDir(article.note)}"><span class="article-note-label">Your take</span> ${escapeHtml(truncate(article.note, 240))}</div>` : ''}
       ${article.tags ? `
         <div class="article-tags">
           ${article.tags.split(',').map(tag => `<span class="tag"><span onclick="filterByTag('${escapeJsAttr(tag)}')">${escapeHtml(tag)}</span><button class="tag-edit" onclick="event.stopPropagation();renameTag(${article.id},'${escapeJsAttr(tag)}')" title="Rename">✎</button><button class="tag-remove" onclick="event.stopPropagation();removeTag(${article.id},'${escapeJsAttr(tag)}')" title="Remove">×</button></span>`).join('')}
@@ -758,9 +758,21 @@ function formatNoteDate(ts) {
   return new Date(ts).toLocaleDateString(undefined, { day: 'numeric', month: 'short', year: 'numeric' });
 }
 
+// Right-to-left when most letters are Hebrew/Arabic-script, so a Hebrew note
+// that opens with an English term ("AI", a name) still reads right to left.
+// (dir="auto" would go by the first letter only.)
+const RTL_LETTERS = /[\u0590-\u05FF\u0600-\u06FF\u0700-\u08FF\uFB1D-\uFDFF\uFE70-\uFEFF]/g;
+const LTR_LETTERS = /[A-Za-z\u00C0-\u024F\u0370-\u03FF\u0400-\u04FF]/g;
+function textDir(text) {
+  const s = String(text || '');
+  const rtl = (s.match(RTL_LETTERS) || []).length;
+  const ltr = (s.match(LTR_LETTERS) || []).length;
+  return rtl > ltr ? 'rtl' : 'ltr';
+}
+
 // Plain text with paragraph breaks; no HTML from the note ever reaches the DOM.
 function noteHtml(text) {
-  return text.split(/\n{2,}/).map(p => `<p>${escapeHtml(p).replace(/\n/g, '<br>')}</p>`).join('');
+  return text.split(/\n{2,}/).map(p => `<p dir="${textDir(p)}">${escapeHtml(p).replace(/\n/g, '<br>')}</p>`).join('');
 }
 
 function renderNote() {
@@ -770,6 +782,7 @@ function renderNote() {
   const note = currentArticle && currentArticle.note;
   edit.hidden = true;
   view.hidden = false;
+  document.getElementById('noteSection').dir = note ? textDir(note) : 'ltr';
   if (note) {
     date.textContent = formatNoteDate(currentArticle.note_updated_at);
     view.innerHTML = `<div class="note-text">${noteHtml(note)}</div>
@@ -784,6 +797,7 @@ function renderNote() {
 function editNote() {
   const input = document.getElementById('noteInput');
   input.value = (currentArticle && currentArticle.note) || '';
+  document.getElementById('noteSection').dir = 'ltr'; // the box itself follows what you type
   document.getElementById('noteView').hidden = true;
   document.getElementById('noteEdit').hidden = false;
   input.focus();

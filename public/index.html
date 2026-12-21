@@ -45,9 +45,9 @@
           <button id="addBtn" class="btn btn-primary" type="submit">Save</button>
         </div>
         <label class="visually-hidden" for="addTagsInput">Tags</label>
-        <input type="text" id="addTagsInput" placeholder="Tags" />
+        <input type="text" id="addTagsInput" dir="auto" placeholder="Tags" />
         <label class="visually-hidden" for="addNoteInput">Your take</label>
-        <textarea id="addNoteInput" class="note-input" rows="2" placeholder="Your take (optional)"></textarea>
+        <textarea id="addNoteInput" dir="auto" class="note-input" rows="2" placeholder="Your take (optional)"></textarea>
       </form>
 
       <nav class="nav" aria-label="Views">
@@ -83,7 +83,7 @@
           <h2>Tags</h2>
           <button id="tidyTagsBtn" class="link-btn" type="button" hidden>Tidy</button>
         </div>
-        <input type="search" id="tagFilter" class="tag-filter" placeholder="Find a tag" aria-label="Find a tag" autocomplete="off" />
+        <input type="search" id="tagFilter" dir="auto" class="tag-filter" placeholder="Find a tag" aria-label="Find a tag" autocomplete="off" />
         <div id="tagsList" class="tags-list"></div>
       </div>
 
@@ -114,7 +114,7 @@
       <div class="toolbar">
         <button class="hamburger-btn" id="hamburgerBtn" aria-label="Open menu"><svg class="icon"><use href="#i-lines"/></svg></button>
         <div class="search-box">
-          <input type="search" id="searchInput" placeholder="Search your library" aria-label="Search your library" />
+          <input type="search" id="searchInput" dir="auto" placeholder="Search your library" aria-label="Search your library" />
         </div>
         <button class="btn btn-secondary btn-small select-toggle" id="selectModeBtn" type="button" aria-pressed="false" title="Pick articles to analyse together">Select</button>
         <div class="view-toggle" role="group" aria-label="Layout">
@@ -176,7 +176,7 @@
           <div id="noteView"></div>
           <div id="noteEdit" hidden>
             <label class="visually-hidden" for="noteInput">Your take</label>
-            <textarea id="noteInput" class="note-input" rows="4" placeholder="What do you make of it? A few sentences is plenty."></textarea>
+            <textarea id="noteInput" dir="auto" class="note-input" rows="4" placeholder="What do you make of it? A few sentences is plenty."></textarea>
             <div class="note-actions">
               <span class="note-hint">Ctrl+Enter to save</span>
               <button type="button" class="btn btn-secondary btn-small" id="noteCancelBtn">Cancel</button>
@@ -219,10 +219,10 @@
         <button type="button" class="btn btn-secondary paste-btn" id="sheetPasteBtn"><svg class="icon"><use href="#i-paste"/></svg>Paste</button>
       </div>
       <label class="field-label" for="sheetTags">Tags</label>
-      <input type="text" id="sheetTags" placeholder="Type to find or add a tag" />
+      <input type="text" id="sheetTags" dir="auto" placeholder="Type to find or add a tag" />
       <div class="quick-chips" id="sheetQuickTags" aria-label="Frequent tags"></div>
       <label class="field-label" for="sheetNote">Your take <span class="field-optional">optional</span></label>
-      <textarea id="sheetNote" class="note-input" rows="3" placeholder="A few sentences on what you make of it"></textarea>
+      <textarea id="sheetNote" dir="auto" class="note-input" rows="3" placeholder="A few sentences on what you make of it"></textarea>
       <div class="modal-actions">
         <button type="button" class="btn btn-secondary" id="sheetCancelBtn">Cancel</button>
         <button type="submit" class="btn btn-primary" id="sheetSaveBtn">Save</button>
@@ -256,7 +256,7 @@
     <div class="modal-content">
       <div class="sheet-grip" aria-hidden="true"></div>
       <h2 id="tagModalTitle">Add tags</h2>
-      <input type="text" id="tagInput" placeholder="Type to find or add a tag" />
+      <input type="text" id="tagInput" dir="auto" placeholder="Type to find or add a tag" />
       <div class="quick-chips" id="tagModalQuick" aria-label="Frequent tags"></div>
       <div class="modal-actions">
         <button id="cancelTag" class="btn btn-secondary">Cancel</button>
@@ -310,7 +310,7 @@
       <h2 id="profileTitle">Research profile</h2>
       <p>What you study and how you think about it. The AI reads this alongside each article and adds a <strong>Research angle</strong> to its insights: puzzles, concepts, possible field sites and questions. Leave it empty to turn that off. A few hundred words works best: the profile shares the model's context with the article.</p>
       <label class="visually-hidden" for="profileInput">Research profile</label>
-      <textarea id="profileInput" class="note-input profile-input" rows="16" placeholder="Who I am · What I study · Concepts and frameworks I use · Methods and field sites · What I'm looking for in my reading"></textarea>
+      <textarea id="profileInput" dir="auto" class="note-input profile-input" rows="16" placeholder="Who I am · What I study · Concepts and frameworks I use · Methods and field sites · What I'm looking for in my reading"></textarea>
       <div class="profile-meta"><span id="profileCount"></span></div>
       <div class="modal-actions">
         <button type="button" id="profileCancelBtn" class="btn btn-secondary">Cancel</button>
@@ -402,7 +402,7 @@
         </div>
 
         <div id="zoteroTabSearch" class="zotero-tab-content" style="display:none;">
-          <input type="text" id="zoteroSearchInput" placeholder="Search your Zotero library" aria-label="Search Zotero" />
+          <input type="text" id="zoteroSearchInput" dir="auto" placeholder="Search your Zotero library" aria-label="Search Zotero" />
           <button id="zoteroPreviewSearchBtn" class="btn btn-primary btn-small">Search</button>
         </div>
 

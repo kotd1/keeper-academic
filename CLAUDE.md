@@ -179,6 +179,7 @@ and friends. The two files have no shared source — **change both or neither.**
 - **Modals** become bottom sheets on phones. Only `.modal.sheet` and Tidy close on a scrim tap — Range Vibe and Zotero don't, so a stray tap can't discard work
 - **Grid**: Single column on phones, 200px min on tablets
 - **Touch targets**: 44px minimum on buttons, nav items, tags
+- **Hebrew / RTL**: typing boxes (notes, profile, search, tags) have `dir="auto"` (direction from the first letter typed). Saved notes and cards get an explicit `dir` from `textDir()` in `app.js` — majority script, not first letter, so a Hebrew note opening with "AI" is still RTL; each note paragraph gets its own. Titles, article body paragraphs and AI output use CSS `unicode-bidi: plaintext; text-align: start` (per-paragraph, first strong letter). Highlighter bars and card checkboxes use logical properties (`border-inline-start`, `inset-inline-start`) so they flip with direction
 - **Safe areas**: `env(safe-area-inset-*)` for notched devices
 - **PWA**: `manifest.json` with share target, a "Save a link" shortcut, and icons (`icon-192.png`, `icon-512.png`, `icon-maskable-512.png`, rendered from `icon.svg`/`icon-maskable.svg`). Without real PNG icons no browser installs the app, so the share target silently never appears
 
