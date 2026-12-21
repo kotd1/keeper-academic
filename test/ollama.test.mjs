@@ -13,20 +13,22 @@ const plain = (v) => JSON.parse(JSON.stringify(v));
 const SOURCE = readFileSync(new URL('../public/ollama.js', import.meta.url), 'utf8');
 
 // replies: model outputs to return, one per /api/generate call.
-function loadOllama(replies = []) {
+// models: what /api/tags reports as installed.
+function loadOllama(replies = [], models = ['qwen2.5:7b']) {
   const store = new Map();
   const requests = [];
   const context = {
     window: {},
     localStorage: {
       getItem: (k) => (store.has(k) ? store.get(k) : null),
-      setItem: (k, v) => store.set(k, String(v))
+      setItem: (k, v) => store.set(k, String(v)),
+      removeItem: (k) => store.delete(k)
     },
     TextDecoder, TextEncoder, Response, AbortController, DOMParser,
     console,
     async fetch(url, opts = {}) {
       if (String(url).endsWith('/api/tags')) {
-        return new Response(JSON.stringify({ models: [{ name: 'qwen2.5:7b' }] }));
+        return new Response(JSON.stringify({ models: models.map(name => ({ name })) }));
       }
       const body = JSON.parse(opts.body);
       requests.push(body);
@@ -36,7 +38,7 @@ function loadOllama(replies = []) {
   };
   vm.createContext(context);
   vm.runInContext(SOURCE, context);
-  return { Ollama: context.window.Ollama, requests };
+  return { Ollama: context.window.Ollama, requests, store };
 }
 
 test('parseJsonResponse handles fences, surrounding text and curly-quote delimiters', () => {
@@ -75,4 +77,49 @@ test('after the retry fails, the caller gets _parseError, not raw text', async (
   const out = await Ollama.generateInsights({ title: 't', content: '<p>x</p>' }, []);
   assert.equal(out._parseError, true);
   assert.equal(requests.length, 2);
+});
+
+test('summaries never ask for a research angle, even with a profile', async () => {
+  const { Ollama, requests } = loadOllama(['{"summary": "ok", "key_points": [], "suggested_tags": []}']);
+  Ollama.setResearchProfile('I study chatbots and care work.');
+  await Ollama.generateInsights({ title: 't', content: '<p>body</p>' }, []);
+  assert.equal(requests[0].format.properties.research_angle, undefined);
+  assert.doesNotMatch(requests[0].prompt, /chatbots and care work/);
+});
+
+test('generateResearchAngle: flat schema, profile as orientation, own model, capped lists', async () => {
+  const reply = JSON.stringify({ observations: ['a', 'b', 'c', 'd'], questions: ['q1', 'q2', 'q3'] });
+  const { Ollama, requests, store } = loadOllama([reply], ['qwen2.5:7b', 'gemma3:12b']);
+  store.set('keeper_ollama_angle_model', 'gemma3:12b');
+  Ollama.setResearchProfile('I study chatbots and care work.');
+  const out = plain(await Ollama.generateResearchAngle({ title: 't', site_name: 'Example', content: '<p>body</p>' }));
+  assert.deepEqual(out, { observations: ['a', 'b', 'c'], questions: ['q1', 'q2'] });
+  const req = requests[0];
+  assert.equal(req.model, 'gemma3:12b');
+  assert.deepEqual(plain(req.format.required), ['observations', 'questions']);
+  assert.equal(req.format.properties.observations.maxItems, 3);
+  assert.equal(req.format.properties.questions.maxItems, 2);
+  assert.match(req.prompt, /^You are a sharp, curious social scientist/);
+  assert.match(req.prompt, /for orientation only:\nI study chatbots and care work\./);
+  assert.match(req.prompt, /Do not force the reader's concepts/);
+});
+
+test('an uninstalled angle model falls back to the main model without changing it', async () => {
+  const { Ollama, requests, store } = loadOllama(['{"observations": [], "questions": []}'], ['qwen2.5:7b']);
+  store.set('keeper_ollama_angle_model', 'gone:1b');
+  const out = plain(await Ollama.generateResearchAngle({ title: 't', content: '<p>body</p>' }));
+  assert.deepEqual(out, { observations: [], questions: [] });
+  assert.equal(requests[0].model, 'qwen2.5:7b');
+  assert.equal(store.get('keeper_ollama_model'), undefined, 'main setting untouched');
+  assert.equal(store.get('keeper_ollama_angle_model'), 'gone:1b');
+});
+
+test('the research angle prompt without a profile has no background block; prose mode asks for prose', () => {
+  const { Ollama } = loadOllama();
+  const json = Ollama.researchAnglePrompt('', 'json');
+  assert.doesNotMatch(json, /Background about the reader/);
+  assert.match(json, /"observations"/);
+  const prose = Ollama.researchAnglePrompt('Profile text', 'prose');
+  assert.match(prose, /readable prose, not JSON/);
+  assert.match(prose, /Profile text/);
 });

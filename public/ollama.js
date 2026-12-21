@@ -14,7 +14,9 @@ function getSettings() {
   return {
     url: localStorage.getItem('keeper_ollama_url') || OLLAMA_DEFAULTS.url,
     model: localStorage.getItem('keeper_ollama_model') || OLLAMA_DEFAULTS.model,
-    numCtx: parseInt(localStorage.getItem('keeper_ollama_ctx')) || OLLAMA_DEFAULTS.numCtx
+    numCtx: parseInt(localStorage.getItem('keeper_ollama_ctx')) || OLLAMA_DEFAULTS.numCtx,
+    // Optional model for the Research angle; '' means use `model`.
+    angleModel: localStorage.getItem('keeper_ollama_angle_model') || ''
   };
 }
 
@@ -22,6 +24,10 @@ function saveSettings(settings) {
   localStorage.setItem('keeper_ollama_url', settings.url);
   localStorage.setItem('keeper_ollama_model', settings.model);
   localStorage.setItem('keeper_ollama_ctx', settings.numCtx.toString());
+  if (settings.angleModel !== undefined) {
+    if (settings.angleModel) localStorage.setItem('keeper_ollama_angle_model', settings.angleModel);
+    else localStorage.removeItem('keeper_ollama_angle_model');
+  }
 }
 
 // Check if Ollama is running and list available models
@@ -89,8 +95,8 @@ function textBudget(otherPromptChars, { minPredict = 0, max = 6000 } = {}) {
 // --- Research profile ---
 //
 // Free text the user writes about their own research (stored server-side,
-// loaded by app.js). When set, insight prompts ask for a research_angle: what
-// the item could mean for that research. Empty means no research angle.
+// loaded by app.js). Used as background orientation only: by the on-demand
+// Research angle, set analysis and research themes — never by summaries.
 let promptProfile = '';
 const PROFILE_PROMPT_LIMIT = 4000;
 
@@ -98,23 +104,68 @@ function setResearchProfile(text) {
   promptProfile = String(text || '').trim().slice(0, PROFILE_PROMPT_LIMIT);
 }
 
-function anglePrompt(kind) {
-  if (!promptProfile) return { field: '', rule: '', block: '' };
-  return {
-    field: `, "research_angle": {"puzzles": ["..."], "concepts": ["..."], "field_sites": ["..."], "questions": ["..."]}`,
-    rule: `
-- research_angle: what this ${kind} could mean for MY RESEARCH (profile below). Be specific to this ${kind}; no generic advice. Every list may be empty if the ${kind} offers nothing real — an empty list is better than a forced one:
-  - puzzles: 1-3 things in the ${kind} that are surprising, contradictory or unexplained from the perspective of my frameworks — anomalies worth explaining, not confirmations
-  - concepts: 1-4 concepts (from my own work or my fields) the ${kind} bears on. Name the concept, then say in a few words whether the ${kind} illustrates, extends or challenges it
-  - field_sites: 1-3 concrete sites, actors, communities, organisations, events or controversies in or implied by the ${kind} that could be studied with my methods. Say who or where, and what one would observe or ask
-  - questions: 1-2 research questions this ${kind} raises, phrased as I might pose them`,
-    block: `
+// The profile as background, with the instruction not to force it. Shared
+// by the Research angle and set analysis.
+function profileOrientation(profile) {
+  const text = String(profile || '').trim();
+  if (!text) return '';
+  return `Background about the reader, for orientation only:
+${text}
+Do not force the reader's concepts or frameworks into your answer, do not
+name their projects or publications, and avoid academic labels unless they
+genuinely fit. A plain, specific observation beats a labelled one.`;
+}
 
-MY RESEARCH PROFILE (who I am and what I study — use only for research_angle):
-"""
-${promptProfile}
-"""`
-  };
+// The Research angle instructions. output 'json' for the local model (the
+// schema enforces the shape), 'prose' for pasting into Claude.
+function researchAnglePrompt(profile, output = 'json') {
+  const orientation = profileOrientation(profile);
+  const answer = output === 'prose'
+    ? `Write your answer as readable prose, not JSON: the observations as short
+paragraphs, then the questions.`
+    : `Respond with ONLY valid JSON in this shape:
+{"observations": ["up to 3 strings"], "questions": ["up to 2 strings"]}`;
+  return `You are a sharp, curious social scientist reading the text below.
+Offer a few abductive observations: things that are surprising, odd,
+under-explained or telling about the social world — anomalies rather
+than confirmations.
+Treat the text itself as a social artefact, not just a report: who is
+telling this story, to whom, in what genre, and why now? Do not take its
+claims at face value.
+Then pose one or two open research questions, phrased as a sociologist
+would — about actors, practices, meanings, institutions, power, or the
+circulation of stories — not as engineering, policy or ethics fixes.
+${orientation ? orientation + '\n' : ''}Each observation 1–2 sentences. Prefer the specific and unexpected. Any
+list may be empty. Answer in the language of the text.
+
+${answer}`;
+}
+
+const ANGLE_SCHEMA = {
+  type: 'object',
+  properties: {
+    observations: { type: 'array', items: { type: 'string' }, maxItems: 3 },
+    questions: { type: 'array', items: { type: 'string' }, maxItems: 2 }
+  },
+  required: ['observations', 'questions']
+};
+
+// Research angle for one article: on demand only (never in batch runs), with
+// the optional separate model from AI settings.
+async function generateResearchAngle(article, callbacks = {}) {
+  const date = article.created_at ? new Date(article.created_at).toISOString().slice(0, 10) : '';
+  const head = `${researchAnglePrompt(promptProfile, 'json')}
+
+Title: ${article.title}
+Source: ${article.site_name || article.publication || ''}${date ? `
+Saved: ${date}` : ''}
+
+`;
+  const body = article.content ? prepareText(article.content, textBudget(head.length)) : (article.abstract || article.excerpt || '');
+  const result = await generateJson(head + body, ANGLE_SCHEMA, { ...callbacks, model: getSettings().angleModel || undefined });
+  if (result._parseError) return result;
+  const list = (v) => (Array.isArray(v) ? v : v ? [v] : []).map(s => String(s).trim()).filter(Boolean);
+  return { observations: list(result.observations).slice(0, 3), questions: list(result.questions).slice(0, 2) };
 }
 
 // Prepare article text, truncating if needed
@@ -132,7 +183,10 @@ function prepareText(content, maxTokens = 6000) {
 // be long (set analysis); 0 ("unlimited") is left alone.
 // format: optional JSON schema. Ollama then constrains decoding so the output
 // is valid JSON of that shape (structured outputs).
-async function generate(prompt, { onToken, onThinking, onDone, onError, onModelFallback, signal, minPredict = 0, format } = {}) {
+// model: optional override (the Research angle's own model). If it is not
+// installed, generation falls back to the main model without touching the
+// stored setting.
+async function generate(prompt, { onToken, onThinking, onDone, onError, onModelFallback, signal, minPredict = 0, format, model: modelOverride } = {}) {
   const { url, model: configuredModel, numCtx } = getSettings();
   const stored = localStorage.getItem('keeper_ollama_num_predict');
   const configuredPredict = stored === null
@@ -140,8 +194,13 @@ async function generate(prompt, { onToken, onThinking, onDone, onError, onModelF
     : parseInt(stored) || 0;
   const numPredict = configuredPredict > 0 ? Math.max(configuredPredict, minPredict) : 0;
   try {
-    const resolved = await resolveModel(url, configuredModel, signal);
-    if (resolved.fellBack) {
+    let resolved = modelOverride ? await resolveModel(url, modelOverride, signal) : null;
+    if (resolved && resolved.fellBack) {
+      if (onModelFallback) onModelFallback(modelOverride, configuredModel);
+      resolved = null;
+    }
+    if (!resolved) resolved = await resolveModel(url, configuredModel, signal);
+    if (resolved.fellBack && resolved.previous === configuredModel) {
       // Persist so the correction sticks and AI Settings reflects reality.
       localStorage.setItem('keeper_ollama_model', resolved.model);
       if (onModelFallback) onModelFallback(resolved.previous, resolved.model);
@@ -237,17 +296,16 @@ async function generateInsights(article, existingTags, callbacks = {}) {
     ? `\nExisting tags in the library: ${existingTags.join(', ')}`
     : '';
   const take = takePrompt(article, 'article');
-  const angle = anglePrompt('article');
 
   const head = `Analyze this article and provide a JSON response with exactly this format:
-{"summary": "3-5 sentence summary of the article", "key_points": ["point 1", "point 2", "point 3"], "suggested_tags": ["tag1", "tag2", "tag3"]${take.field}${angle.field}}
+{"summary": "3-5 sentence summary of the article", "key_points": ["point 1", "point 2", "point 3"], "suggested_tags": ["tag1", "tag2", "tag3"]${take.field}}
 
 Rules:
 - summary: 3-5 concise sentences covering the main argument and conclusions
 - key_points: 3-7 key takeaways, each one sentence
-- suggested_tags: 3-5 lowercase tags. Prefer from existing tags when relevant.${tagList}${take.rule}${angle.rule}
+- suggested_tags: 3-5 lowercase tags. Prefer from existing tags when relevant.${tagList}${take.rule}
 
-Respond with ONLY valid JSON, no other text.${angle.block}${take.block}
+Respond with ONLY valid JSON, no other text.${take.block}
 
 Title: ${article.title}
 Author: ${article.author || 'Unknown'}
@@ -258,8 +316,7 @@ Source: ${article.site_name || ''}
 
   const schema = jsonSchema({
     summary: STR, key_points: STRS, suggested_tags: STRS,
-    ...(take.field ? { take_response: STR } : {}),
-    ...(angle.field ? { research_angle: jsonSchema({ puzzles: STRS, concepts: STRS, field_sites: STRS, questions: STRS }) } : {})
+    ...(take.field ? { take_response: STR } : {})
   }, ['summary', 'key_points', 'suggested_tags', ...(take.field ? ['take_response'] : [])]);
   return generateJson(prompt, schema, callbacks);
 }
@@ -272,10 +329,9 @@ async function generateAcademicInsights(article, existingTags, callbacks = {}) {
     ? `\nExisting tags in the library: ${existingTags.join(', ')}`
     : '';
   const take = takePrompt(article, 'paper');
-  const angle = anglePrompt('paper');
 
   const prompt = `Analyze this academic paper and provide a JSON response with exactly this format:
-{"summary": "3-5 sentence summary", "methodology": "1-2 sentences on research method", "key_findings": ["finding 1", "finding 2"], "limitations": ["limitation 1"], "relevance": "1-2 sentences on broader significance", "suggested_tags": ["tag1", "tag2"]${take.field}${angle.field}}
+{"summary": "3-5 sentence summary", "methodology": "1-2 sentences on research method", "key_findings": ["finding 1", "finding 2"], "limitations": ["limitation 1"], "relevance": "1-2 sentences on broader significance", "suggested_tags": ["tag1", "tag2"]${take.field}}
 
 Rules:
 - summary: 3-5 sentences on the research question, approach, and conclusions
@@ -283,9 +339,9 @@ Rules:
 - key_findings: 3-5 main results or contributions
 - limitations: 1-3 noted limitations or gaps (write ["Not discussed"] if none apparent)
 - relevance: 1-2 sentences on why this paper matters or how it connects to broader themes
-- suggested_tags: 3-5 lowercase tags. Prefer from existing tags when relevant.${tagList}${take.rule}${angle.rule}
+- suggested_tags: 3-5 lowercase tags. Prefer from existing tags when relevant.${tagList}${take.rule}
 
-Respond with ONLY valid JSON, no other text.${angle.block}${take.block}
+Respond with ONLY valid JSON, no other text.${take.block}
 
 Title: ${article.title}
 Authors: ${article.author || 'Unknown'}
@@ -297,8 +353,7 @@ ${text}`;
 
   const schema = jsonSchema({
     summary: STR, methodology: STR, key_findings: STRS, limitations: STRS, relevance: STR, suggested_tags: STRS,
-    ...(take.field ? { take_response: STR } : {}),
-    ...(angle.field ? { research_angle: jsonSchema({ puzzles: STRS, concepts: STRS, field_sites: STRS, questions: STRS }) } : {})
+    ...(take.field ? { take_response: STR } : {})
   }, ['summary', 'key_findings', 'suggested_tags', ...(take.field ? ['take_response'] : [])]);
   return generateJson(prompt, schema, callbacks);
 }
@@ -394,13 +449,10 @@ ${hasNotes ? '- my_takes: lines marked "My take" are my own notes. How do my tak
 - field_sites: 1-3 concrete sites, actors, communities, organisations or controversies that this set points to as worth studying; say who or where, and what one would observe or ask
 - questions: 1-2 research questions this set raises
 - Ground everything in the articles below; cite article numbers in brackets like [2] where useful. Any list may be empty rather than forced
-${promptProfile ? '- Judge puzzles, field sites and questions against my research profile below\n' : ''}
+
 Respond with ONLY valid JSON, no other text.${promptProfile ? `
 
-MY RESEARCH PROFILE:
-"""
-${promptProfile.slice(0, 2500)}
-"""` : ''}
+${profileOrientation(promptProfile.slice(0, 2500))}` : ''}
 
 Articles:
 `;
@@ -488,6 +540,8 @@ window.Ollama = {
   generateResearchThemes,
   setResearchProfile,
   generateSetAnalysis,
+  generateResearchAngle,
+  researchAnglePrompt,
   parseJsonResponse,
   DEFAULTS: OLLAMA_DEFAULTS
 };

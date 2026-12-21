@@ -306,6 +306,11 @@ export function createArticleDb(db) {
   };
 }
 
+const INSIGHT_FIELDS = [
+  'summary', 'key_points', 'suggested_tags', 'model_used',
+  'methodology', 'limitations', 'take_response', 'research_angle'
+];
+
 export function createInsightsDb(db) {
   return {
     async get(articleId) {
@@ -314,19 +319,26 @@ export function createInsightsDb(db) {
       ).bind(articleId).first();
     },
 
+    // Partial update: a field missing from `data` keeps its stored value, a
+    // field sent as null (or '') is cleared. The summary and the research
+    // angle are generated separately, so saving one must not wipe the other.
+    // `updated_at` tracks the summary side only: it is what the reader
+    // compares with the note's timestamp to flag stale insights.
     async upsert(articleId, data) {
       const now = Date.now();
       const existing = await this.get(articleId);
       if (existing) {
+        const present = INSIGHT_FIELDS.filter(f => data[f] !== undefined);
+        if (!present.length) return existing;
+        const sets = present.map(f => `${f} = ?`);
+        const values = present.map(f => data[f] || null);
+        if (present.some(f => f !== 'research_angle')) {
+          sets.push('updated_at = ?');
+          values.push(now);
+        }
         await db.prepare(
-          `UPDATE article_insights SET summary = ?, key_points = ?, suggested_tags = ?, model_used = ?,
-           methodology = ?, limitations = ?, take_response = ?, research_angle = ?, updated_at = ?
-           WHERE article_id = ?`
-        ).bind(
-          data.summary || null, data.key_points || null, data.suggested_tags || null,
-          data.model_used || null, data.methodology || null, data.limitations || null,
-          data.take_response || null, data.research_angle || null, now, articleId
-        ).run();
+          `UPDATE article_insights SET ${sets.join(', ')} WHERE article_id = ?`
+        ).bind(...values, articleId).run();
       } else {
         await db.prepare(
           `INSERT INTO article_insights (article_id, summary, key_points, suggested_tags, model_used,

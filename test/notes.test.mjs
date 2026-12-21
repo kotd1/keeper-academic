@@ -144,6 +144,8 @@ test('insights store take_response; Range Vibe rows carry the note', { skip }, a
   await insights.upsert(id, { summary: 's', take_response: 'The article partly supports you.' });
   assert.equal((await insights.get(id)).take_response, 'The article partly supports you.');
   await insights.upsert(id, { summary: 's2' });
+  assert.equal((await insights.get(id)).take_response, 'The article partly supports you.', 'a field left out is kept');
+  await insights.upsert(id, { summary: 's3', take_response: null });
   assert.equal((await insights.get(id)).take_response, null, 'regenerating without a take clears it');
 
   const rows = await insights.getArticlesInRange(0, Date.now() + 1000);

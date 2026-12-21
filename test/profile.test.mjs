@@ -87,14 +87,37 @@ test('GET /api/profile requires auth', async () => {
   assert.equal(res.status, 401);
 });
 
-test('insights store and update research_angle', { skip }, async () => {
+test('summary and research angle are saved independently', { skip }, async () => {
   const db = freshDb();
   const id = await createArticleDb(db).create({ url: 'https://a.example/1', title: 't', content: '' });
   const insights = createInsightsDb(db);
-  const angle = JSON.stringify({ puzzles: ['p'], field_sites: ['f'] });
+  const angle = JSON.stringify({ observations: ['o'], questions: ['q'] });
 
-  await insights.upsert(id, { summary: 's', research_angle: angle });
-  assert.equal((await insights.get(id)).research_angle, angle);
-  await insights.upsert(id, { summary: 's2' });
-  assert.equal((await insights.get(id)).research_angle, null, 'regenerating without a profile clears it');
+  await insights.upsert(id, { summary: 's', key_points: '["k"]' });
+  const before = await insights.get(id);
+  await new Promise(r => setTimeout(r, 5));
+
+  await insights.upsert(id, { research_angle: angle });
+  let row = await insights.get(id);
+  assert.equal(row.research_angle, angle);
+  assert.equal(row.summary, 's', 'saving the angle keeps the summary');
+  assert.equal(row.updated_at, before.updated_at, 'the angle does not count as a summary update');
+
+  await insights.upsert(id, { summary: 's2', key_points: '[]' });
+  row = await insights.get(id);
+  assert.equal(row.research_angle, angle, 'regenerating the summary keeps the angle');
+  assert.ok(row.updated_at > before.updated_at);
+
+  await insights.upsert(id, { research_angle: null });
+  assert.equal((await insights.get(id)).research_angle, null, 'null clears it');
+});
+
+test('research angle can be saved before any summary exists', { skip }, async () => {
+  const db = freshDb();
+  const id = await createArticleDb(db).create({ url: 'https://a.example/2', title: 't', content: '' });
+  const insights = createInsightsDb(db);
+  await insights.upsert(id, { research_angle: '{"observations":["o"]}' });
+  const row = await insights.get(id);
+  assert.equal(row.summary, null);
+  assert.equal(row.research_angle, '{"observations":["o"]}');
 });

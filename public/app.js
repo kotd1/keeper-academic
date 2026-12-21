@@ -1369,11 +1369,18 @@ async function testOllamaConnection() {
     select.innerHTML = models.map(m =>
       `<option value="${escapeHtml(m)}" ${m === currentModel ? 'selected' : ''}>${escapeHtml(m)}</option>`
     ).join('');
+    const angleModel = Ollama.getSettings().angleModel;
+    document.getElementById('ollamaAngleModel').innerHTML = '<option value="">Same as main model</option>' + models.map(m =>
+      `<option value="${escapeHtml(m)}" ${m === angleModel ? 'selected' : ''}>${escapeHtml(m)}</option>`
+    ).join('');
 
     status.textContent = `Connected. ${models.length} model(s) available.`;
     status.className = 'ollama-connection-msg success';
   } catch {
     select.innerHTML = '<option value="">-- not connected --</option>';
+    const keep = Ollama.getSettings().angleModel;
+    document.getElementById('ollamaAngleModel').innerHTML = '<option value="">Same as main model</option>' +
+      (keep ? `<option value="${escapeHtml(keep)}" selected>${escapeHtml(keep)}</option>` : '');
     status.textContent = 'Cannot connect. Is Ollama running? (ollama serve)';
     status.className = 'ollama-connection-msg error';
   }
@@ -1383,7 +1390,8 @@ function saveOllamaSettings() {
   Ollama.saveSettings({
     url: document.getElementById('ollamaUrl').value.trim(),
     model: document.getElementById('ollamaModel').value,
-    numCtx: parseInt(document.getElementById('ollamaCtx').value) || 8192
+    numCtx: parseInt(document.getElementById('ollamaCtx').value) || 8192,
+    angleModel: document.getElementById('ollamaAngleModel').value
   });
   const numPredict = parseInt(document.getElementById('ollamaNumPredict').value) || 0;
   localStorage.setItem('keeper_ollama_num_predict', numPredict.toString());
@@ -1469,7 +1477,6 @@ async function _runInsightJob(articleId, article, tagNames) {
       methodology: insights.methodology || null,
       limitations: insights.limitations ? JSON.stringify(insights.limitations) : null,
       take_response: article.note ? takeResponseText(insights) : null,
-      research_angle: researchAngleJson(insights),
       model_used: model,
       updated_at: Date.now()
     };
@@ -1483,7 +1490,9 @@ async function _runInsightJob(articleId, article, tagNames) {
 
     // Update UI only if user is still on this article
     if (currentArticle && currentArticle.id === articleId) {
-      renderInsights(insightData);
+      // The research angle is generated separately; keep the one on screen.
+      const prev = window._lastInsights && window._lastInsights.articleId === articleId ? window._lastInsights.data : {};
+      renderInsights({ ...insightData, research_angle: prev.research_angle || null });
     } else {
       showToast(`Insights ready for "${article.title.substring(0, 40)}..."`);
     }
@@ -1505,7 +1514,7 @@ function cancelInsights() {
     window._insightJobs[currentArticle.id].active = false;
     delete window._insightJobs[currentArticle.id];
   }
-  document.getElementById('insightsContent').innerHTML = '<button class="btn btn-primary btn-small" onclick="generateArticleInsights()">Generate insights</button>';
+  document.getElementById('insightsContent').innerHTML = emptyInsightsHtml();
 }
 
 // --- Batch Insight Generation ---
@@ -1597,7 +1606,6 @@ async function startBatchInsights(list) {
           methodology: insights.methodology || null,
           limitations: insights.limitations ? JSON.stringify(insights.limitations) : null,
           take_response: fullArticle.note ? takeResponseText(insights) : null,
-          research_angle: researchAngleJson(insights),
           model_used: model
         })
       });
@@ -1649,14 +1657,13 @@ function insightsAreStale(data) {
 
 // --- Research profile and research angle ---
 //
-// The profile is free text in the settings table. When it is set, insight
-// prompts include it and ask for a research_angle object; see ollama.js.
+// The profile is free text in the settings table, used as background only.
+// The Research angle is its own on-demand generation (never part of
+// summaries or batch runs), stored in article_insights.research_angle.
 
 let researchProfile = '';
 const RESEARCH_ANGLE_PARTS = [
-  ['puzzles', 'Puzzles'],
-  ['concepts', 'Concepts'],
-  ['field_sites', 'Possible field sites'],
+  ['observations', 'Observations'],
   ['questions', 'Research questions']
 ];
 
@@ -1673,7 +1680,7 @@ function updateProfileCount() {
   const n = document.getElementById('profileInput').value.trim().length;
   const words = document.getElementById('profileInput').value.trim().split(/\s+/).filter(Boolean).length;
   const el = document.getElementById('profileCount');
-  el.textContent = n ? `${words} words · ${n} / 4000 characters` : 'Empty: insights will not include a research angle';
+  el.textContent = n ? `${words} words · ${n} / 4000 characters` : 'Empty: the research angle works without background';
   el.classList.toggle('over', n > 4000); el.style.color = n > 4000 ? 'var(--danger)' : '';
 }
 
@@ -1699,7 +1706,7 @@ async function saveProfile() {
     researchProfile = body.profile || '';
     Ollama.setResearchProfile(researchProfile);
     document.getElementById('profileModal').classList.add('hidden');
-    showToast(researchProfile ? 'Research profile saved. New insights will include a research angle.' : 'Research profile cleared', { saved: !!researchProfile });
+    showToast(researchProfile ? 'Research profile saved' : 'Research profile cleared', { saved: !!researchProfile });
   } catch (error) {
     showToast('Not saved: ' + error.message);
   } finally {
@@ -1707,11 +1714,11 @@ async function saveProfile() {
   }
 }
 
-// Normalise the model's research_angle into { part: [strings] }, or null when
-// there is no profile or nothing useful came back.
-function researchAngleJson(insights) {
-  if (!researchProfile) return null;
-  const raw = insights.research_angle;
+// Normalise a generated angle ({ observations, questions }) into stored JSON.
+// Empty lists are allowed, so an angle with nothing in it is still saved
+// (as {}), which shows the reader the model found nothing rather than nothing
+// having been tried.
+function researchAngleJson(raw) {
   if (!raw || typeof raw !== 'object') return null;
   const out = {};
   for (const [key] of RESEARCH_ANGLE_PARTS) {
@@ -1722,7 +1729,7 @@ function researchAngleJson(insights) {
       .filter(Boolean);
     if (list.length) out[key] = list;
   }
-  return Object.keys(out).length ? JSON.stringify(out) : null;
+  return JSON.stringify(out);
 }
 
 function researchAngleHtml(stored) {
@@ -1733,7 +1740,63 @@ function researchAngleHtml(stored) {
     .filter(([key]) => Array.isArray(angle[key]) && angle[key].length)
     .map(([key, label]) => `<div class="angle-part"><div class="angle-label">${label}</div><ul>${angle[key].map(item => `<li>${escapeHtml(item)}</li>`).join('')}</ul></div>`)
     .join('');
-  return parts ? `<div class="insight-angle"><div class="insight-label">Research angle</div>${parts}</div>` : '';
+  return `<div class="insight-angle"><div class="insight-label">Research angle</div>${parts || '<p class="angle-empty">Nothing stood out this time.</p>'}</div>`;
+}
+
+function angleButtonsHtml(hasAngle) {
+  return `<button class="btn btn-secondary btn-small" onclick="generateResearchAngleForCurrent()">${hasAngle ? 'New research angle' : 'Research angle'}</button>`;
+}
+
+function emptyInsightsHtml() {
+  return `<div class="insights-actions"><button class="btn btn-primary btn-small" onclick="generateArticleInsights()">Generate insights</button>${angleButtonsHtml(false)}</div><div id="angleArea"></div>`;
+}
+
+// Generate the research angle for the open article, on demand only.
+async function generateResearchAngleForCurrent() {
+  if (!currentArticle) return;
+  const articleId = currentArticle.id;
+  const article = { ...currentArticle };
+  const { connected } = await Ollama.checkConnection();
+  if (!connected) { showToast('Ollama not running. Start it with: ollama serve'); return; }
+
+  let area = document.getElementById('angleArea');
+  if (area) area.innerHTML = '<div class="insights-stream" id="angleStream">Thinking…</div>';
+  try {
+    const angle = await Ollama.generateResearchAngle(article, {
+      onToken(token, full) {
+        const el = document.getElementById('angleStream');
+        if (el && currentArticle && currentArticle.id === articleId) el.textContent = generatingText(full);
+      },
+      onModelFallback(previous, replacement) {
+        showToast(`${previous} is not installed — using ${replacement}`);
+      }
+    });
+    const onThis = currentArticle && currentArticle.id === articleId;
+    area = document.getElementById('angleArea');
+    if (angle._parseError) {
+      if (onThis && area) area.innerHTML = GENERATE_FAILED_HTML('generateResearchAngleForCurrent()');
+      else showToast("Couldn't generate the research angle — try again");
+      return;
+    }
+    const research_angle = researchAngleJson(angle);
+    const res = await authFetch(`/api/articles/${articleId}/insights`, {
+      method: 'PUT',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ research_angle })
+    });
+    if (!res.ok) throw new Error(`server answered ${res.status}`);
+    if (onThis) {
+      const prev = window._lastInsights && window._lastInsights.articleId === articleId ? window._lastInsights.data : {};
+      renderInsights({ ...prev, research_angle });
+    } else {
+      showToast(`Research angle ready for "${article.title.substring(0, 40)}…"`);
+    }
+  } catch (error) {
+    area = document.getElementById('angleArea');
+    if (area && currentArticle && currentArticle.id === articleId) {
+      area.innerHTML = `<p class="set-error">Failed: ${escapeHtml(error.message)}</p>`;
+    }
+  }
 }
 
 function markInsightsStale() {
@@ -1758,8 +1821,6 @@ function renderInsights(data) {
   if (data.take_response) {
     html += `<div class="insight-take"><div class="insight-label">On your take</div><p>${escapeHtml(data.take_response)}</p></div>`;
   }
-
-  html += researchAngleHtml(data.research_angle);
 
   try {
     const points = JSON.parse(data.key_points || '[]');
@@ -1796,8 +1857,13 @@ function renderInsights(data) {
     html += `<div style="font-size:11px;color:var(--text-secondary);margin-top:8px;">Generated by ${escapeHtml(data.model_used)}</div>`;
   }
 
-  html += '<div class="insights-actions"><button class="btn btn-secondary btn-small" onclick="generateArticleInsights()">Regenerate</button></div>';
-  container.innerHTML = html;
+  // An angle can exist without a summary (it is generated separately).
+  const summaryBtn = data.summary
+    ? '<button class="btn btn-secondary btn-small" onclick="generateArticleInsights()">Regenerate</button>'
+    : '<button class="btn btn-primary btn-small" onclick="generateArticleInsights()">Generate insights</button>';
+  container.innerHTML = (data.summary ? html : '') +
+    `<div class="insights-actions">${summaryBtn}${angleButtonsHtml(!!data.research_angle)}</div><div id="angleArea"></div>`;
+  document.getElementById('angleArea').innerHTML = researchAngleHtml(data.research_angle);
 }
 
 async function applySuggestedTag(articleId, tagName) {
@@ -1830,13 +1896,14 @@ async function loadInsights(articleId) {
   try {
     const res = await authFetch(`/api/articles/${articleId}/insights`);
     const data = await res.json();
-    if (data && data.summary) {
+    if (data && (data.summary || data.research_angle)) {
       renderInsights(data);
     } else {
-      container.innerHTML = '<button class="btn btn-primary btn-small" onclick="generateArticleInsights()">Generate insights</button>';
+      window._lastInsights = { articleId, data: {} };
+      container.innerHTML = emptyInsightsHtml();
     }
   } catch {
-    container.innerHTML = '<button class="btn btn-primary btn-small" onclick="generateArticleInsights()">Generate insights</button>';
+    container.innerHTML = emptyInsightsHtml();
   }
 }
 
