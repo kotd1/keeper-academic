@@ -50,7 +50,8 @@ searchable place.
 - **Ask Claude**: "Research angle in Claude" (reader) and "Analyse in Claude"
   (Analyse window) put a ready-made prompt — instructions, your profile, your
   take and the text — on the share sheet (phones) or clipboard, to paste into
-  Claude. Keeper itself never contacts Anthropic. Paste the answer back as
+  Claude. A set includes every article's URL and full text (within ~250,000
+  characters) and can also be downloaded as a .md file to attach. Keeper itself never contacts Anthropic. Paste the answer back as
   **Claude's angle**: kept apart from your take, and searchable
 - **Analyse a tag or a selection**: read several articles together — themes,
   tensions, how your takes line up, puzzles, field sites and research

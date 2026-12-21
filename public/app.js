@@ -241,7 +241,8 @@ function initEventListeners() {
   document.getElementById('noteCancelBtn').addEventListener('click', cancelNoteEdit);
   document.getElementById('claudeSaveBtn').addEventListener('click', saveClaudeAngle);
   document.getElementById('claudeCancelBtn').addEventListener('click', renderClaudeAngle);
-  document.getElementById('setClaudeBtn').addEventListener('click', sendSetToClaude);
+  document.getElementById('setClaudeBtn').addEventListener('click', () => sendSetToClaude('copy'));
+  document.getElementById('setClaudeFileBtn').addEventListener('click', () => sendSetToClaude('file'));
   const onCtrlEnter = (el, fn) => el.addEventListener('keydown', (e) => {
     if (e.key === 'Enter' && (e.ctrlKey || e.metaKey)) { e.preventDefault(); fn(); }
   });
@@ -935,13 +936,43 @@ async function deleteClaudeAngle() {
   await saveClaudeAngle();
 }
 
-// The set currently shown in the Analyse window, for "Analyse in Claude".
+// The set currently shown in the Analyse window, for the Claude export:
+// { ids, tag, label, prompt }. The prompt is built once, from the full texts
+// (GET /api/articles/set?full=1), then reused by Copy and Download.
 let claudeSet = null;
 
-async function sendSetToClaude() {
-  if (!claudeSet) return;
+async function buildSetPromptForClaude() {
+  if (claudeSet.prompt) return claudeSet.prompt;
+  const query = claudeSet.ids ? `ids=${claudeSet.ids.join(',')}` : `tag=${encodeURIComponent(claudeSet.tag)}`;
+  const res = await authFetch(`/api/articles/set?${query}&full=1`);
+  if (!res.ok) throw new Error(`server answered ${res.status}`);
+  const articles = (await res.json()).filter(a => a.source !== 'vibe');
   const orientation = Ollama.profileOrientation(researchProfile);
-  await handToClaude(KeeperClaude.setPrompt(claudeSet.articles, { label: claudeSet.label, orientation }));
+  claudeSet.prompt = KeeperClaude.setPrompt(articles, { label: claudeSet.label, orientation });
+  return claudeSet.prompt;
+}
+
+// how: 'copy' (clipboard only — a whole set is too long for the Android
+// share sheet) or 'file' (a .md file to attach in Claude).
+async function sendSetToClaude(how) {
+  if (!claudeSet) return;
+  const buttons = document.querySelectorAll('#setClaudeActions button');
+  buttons.forEach(b => { b.disabled = true; });
+  try {
+    const prompt = await buildSetPromptForClaude();
+    if (how === 'file') {
+      const name = KeeperClaude.download(prompt, claudeSet.label);
+      showToast(`Saved ${name} — attach it in Claude`, { saved: true });
+    } else {
+      const outcome = await KeeperClaude.deliver(prompt, { share: false });
+      if (outcome === 'copied') showToast('Copied — paste into Claude', { saved: true });
+      else showToast("Couldn't copy — try Download as file");
+    }
+  } catch (error) {
+    showToast("Couldn't load the texts: " + error.message);
+  } finally {
+    buttons.forEach(b => { b.disabled = false; });
+  }
 }
 
 // A link saved again with a note: keep what was already written and add the
@@ -2059,7 +2090,7 @@ async function analyseSet({ ids, tag, label }) {
   saveBtn.hidden = true;
   lastSetAnalysis = null;
   claudeSet = null;
-  document.getElementById('setClaudeBtn').hidden = true;
+  document.getElementById('setClaudeActions').hidden = true;
   result.innerHTML = '<div class="vibe-meta">Loading articles…</div>';
   modal.classList.remove('hidden');
 
@@ -2075,8 +2106,8 @@ async function analyseSet({ ids, tag, label }) {
   }
 
   // Claude can read the set even without local summaries or Ollama.
-  claudeSet = { articles, label };
-  document.getElementById('setClaudeBtn').hidden = false;
+  claudeSet = { ids, tag, label, prompt: null };
+  document.getElementById('setClaudeActions').hidden = false;
 
   if (articles.length < 2) {
     result.innerHTML = '<div class="vibe-meta">Analysis needs at least two articles (saved analyses don\'t count).</div>';

@@ -90,3 +90,12 @@ test('GET /api/articles/set validates input and is not swallowed by /:id', { ski
   res = await app.fetch(get('/api/articles/set?tag=surveillance'), env);
   assert.deepEqual((await res.json()).map(r => r.title), ['A1', 'A3']);
 });
+
+test('getArticleSet returns url always, and content/abstract only with full', { skip }, async () => {
+  const { db, ids } = await library();
+  const lean = await getArticleSet(db, { ids: [ids[0]] });
+  assert.equal(lean[0].url, 'https://a.example/1');
+  assert.equal('content' in lean[0], false, 'no full text for the local model');
+  const full = await getArticleSet(db, { ids: [ids[0]], full: true });
+  assert.ok('content' in full[0] && 'abstract' in full[0]);
+});

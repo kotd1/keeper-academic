@@ -395,9 +395,11 @@ export const SET_MAX_ARTICLES = 100;
 // Same row shape as getArticlesInRange, for an explicit set of articles: by
 // id list, or every article with a tag. Oldest first, so the model can see
 // how your takes changed over time.
-export async function getArticleSet(db, { ids, tag } = {}) {
-  const select = `SELECT a.id, a.title, a.excerpt, a.site_name, a.created_at,
-           a.source, a.author, a.item_type, a.note,
+// full: also return content and abstract, for the "Analyse in Claude" export.
+// The local model never gets these (it works from summaries).
+export async function getArticleSet(db, { ids, tag, full = false } = {}) {
+  const select = `SELECT a.id, a.title, a.url, a.excerpt, a.site_name, a.created_at,
+           a.source, a.author, a.item_type, a.note,${full ? ' a.content, a.abstract,' : ''}
            ai.summary as insight_summary,
            GROUP_CONCAT(t.name) as tags
     FROM articles a

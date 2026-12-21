@@ -8,6 +8,8 @@ import { DOMParser } from 'linkedom';
 import { createArticleDb, CLAUDE_ANGLE_MAX_LENGTH } from '../src/database.js';
 import { migrate } from './migrate.mjs';
 
+const plain = (v) => JSON.parse(JSON.stringify(v));
+
 let DatabaseSync = null;
 try { ({ DatabaseSync } = await import('node:sqlite')); } catch { /* older Node */ }
 const skip = DatabaseSync ? false : 'node:sqlite is not available in this Node version';
@@ -60,17 +62,45 @@ test('without full text the prompt uses the excerpt and says it is one', () => {
   assert.match(p, /Excerpt \(no full text saved\):\n\nJust the teaser\./);
 });
 
-test('set prompt: numbered items with source, date, summary or excerpt, and takes', () => {
+test('set prompt contains each URL, summary, take and the article text', () => {
   const p = KeeperClaude.setPrompt([
-    { title: 'One', site_name: 'A', created_at: Date.UTC(2026, 0, 1), insight_summary: 'Summary one.', note: 'Take one.' },
-    { title: 'Two', site_name: 'B', created_at: Date.UTC(2026, 0, 2), excerpt: 'Excerpt two.' }
+    { title: 'One', site_name: 'A', url: 'https://a.example/one', created_at: Date.UTC(2026, 0, 1),
+      insight_summary: 'Summary one.', note: 'Take one.', content: '<p>Body of one.</p><p>More of one.</p>' },
+    { title: 'Two', site_name: 'B', url: 'https://b.example/two', created_at: Date.UTC(2026, 0, 2),
+      excerpt: 'Teaser two.', content: '<p>Content could not be fetched (site blocked access). <a href="https://b.example/two">Open original article</a></p>' },
+    { title: 'Three', url: 'keeper://vibe/x', abstract: 'Abstract three.' }
   ], { label: 'tag “care”', orientation: Ollama.profileOrientation('I study care work.') });
   assert.match(p, /\(tag “care”\)/);
   assert.match(p, /for orientation only:\nI study care work\./);
-  assert.match(p, /\[1\] One\nA · 2026-01-01\nSummary: Summary one\.\nMy take: Take one\./);
-  assert.match(p, /\[2\] Two\nB · 2026-01-02\nExcerpt: Excerpt two\./);
-  assert.match(p, /full texts are not included/);
+  assert.doesNotMatch(p, /full texts are not included/);
+  assert.match(p, /All texts are complete\./);
+  assert.match(p, /## \[1\] One\nA · saved 2026-01-01\nURL: https:\/\/a\.example\/one\n\nSummary: Summary one\.\n\nMy take: Take one\.\n\nFull text:\n\nBody of one\.\n\nMore of one\./);
+  assert.match(p, /## \[2\] Two\nB · saved 2026-01-02\nURL: https:\/\/b\.example\/two\n\nText: no text saved — only the URL\./, 'the fetch-failed placeholder is not text');
+  assert.match(p, /No text was saved for \[2\] — only the URL/);
+  assert.match(p, /## \[3\] Three\n\nAbstract \(no full text saved\):\n\nAbstract three\./);
+  assert.doesNotMatch(p, /keeper:\/\//);
   assert.match(p, /not JSON/);
+});
+
+test('set texts share the budget evenly; shortened ones are named and marked', () => {
+  const para = (w) => `<p>${(w + ' sentence here. ').repeat(50)}</p>`;
+  const long = Array.from({ length: 40 }, () => para('long')).join('');   // ~34k chars
+  const p = KeeperClaude.setPrompt([
+    { title: 'Short', url: 'https://s.example', content: '<p>Tiny text.</p>' },
+    { title: 'Long A', url: 'https://l.example/a', content: long },
+    { title: 'Long B', url: 'https://l.example/b', content: long }
+  ], { budget: 20000 });
+  assert.match(p, /these texts were shortened .*: \[2\], \[3\]\./);
+  assert.match(p, /Tiny text\./);
+  assert.match(p, /## \[2\] Long A[\s\S]*Full text \(shortened: first [\d,]+ of [\d,]+ characters\):/);
+  assert.equal((p.match(/\[…text shortened here\]/g) || []).length, 2);
+  assert.ok(p.length < 20000 + 4000, 'stays near the budget');
+  assert.deepEqual(plain(KeeperClaude.shareBudget([10, 1000, 1000], 1010)), [10, 500, 500], 'unused share goes to the others');
+});
+
+test('download file names keep any script and the date', () => {
+  assert.match(KeeperClaude.fileName('tag “מעקב” AI', Date.UTC(2026, 11, 21)), /^keeper-tag-מעקב-AI-2026-12-21\.md$/);
+  assert.equal(KeeperClaude.fileName('', Date.UTC(2026, 0, 1)), 'keeper-set-2026-01-01.md');
 });
 
 test('deliver(): share sheet on touch devices, clipboard otherwise', async () => {
@@ -85,7 +115,8 @@ test('deliver(): share sheet on touch devices, clipboard otherwise', async () =>
   assert.equal(await mk(true, async () => { throw new Error('too big'); }).deliver('big'), 'copied');
   const abort = Object.assign(new Error('x'), { name: 'AbortError' });
   assert.equal(await mk(true, async () => { throw abort; }).deliver('nope'), 'cancelled');
-  assert.deepEqual(copied, ['desk', 'big']);
+  assert.equal(await mk(true, async (d) => shared.push(d.text)).deliver('set', { share: false }), 'copied', 'sets skip the share sheet');
+  assert.deepEqual(copied, ['desk', 'big', 'set']);
 });
 
 test('the export makes no network requests', () => {

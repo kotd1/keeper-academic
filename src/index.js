@@ -247,7 +247,9 @@ app.get('/api/articles/set', async (c) => {
     } else if (!tag || !tag.trim()) {
       return json({ error: 'ids or tag required' }, 400);
     }
-    const articles = await getArticleSet(c.env.DB, ids ? { ids } : { tag: tag.trim() });
+    // full=1 adds content and abstract (the Claude export needs the texts).
+    const full = url.searchParams.get('full') === '1';
+    const articles = await getArticleSet(c.env.DB, { ...(ids ? { ids } : { tag: tag.trim() }), full });
     return json(articles);
   } catch (error) {
     return errorResponse(error);

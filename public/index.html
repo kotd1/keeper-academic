@@ -372,7 +372,10 @@
       <div id="setResult" class="range-vibe-result"></div>
       <div class="modal-actions">
         <button type="button" id="setCloseBtn" class="btn btn-secondary">Close</button>
-        <button type="button" id="setClaudeBtn" class="btn btn-secondary" hidden>Analyse in Claude</button>
+        <span id="setClaudeActions" class="set-claude-actions" hidden>
+          <button type="button" id="setClaudeBtn" class="btn btn-secondary" title="Copy a prompt with the full texts, to paste into Claude">Copy for Claude</button>
+          <button type="button" id="setClaudeFileBtn" class="btn btn-secondary" title="Save the same prompt as a .md file, to attach in Claude">Download as file</button>
+        </span>
         <button type="button" id="setSaveBtn" class="btn btn-primary" hidden>Save to library</button>
       </div>
     </div>
