@@ -46,7 +46,7 @@ test('the FTS index includes the note column', async () => {
   const log = [];
   await createArticleDb(mockDb(log, ROW)).updateNote(1, 'x');
   const ins = log.find(s => s.startsWith('INSERT INTO articles_fts'));
-  assert.match(ins, /site_name, note\)/);
+  assert.match(ins, /site_name, note, claude_angle\)/);
 });
 
 test('migration 0005 adds note to the FTS5 table and rebuilds it', async () => {

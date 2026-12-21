@@ -195,6 +195,23 @@
           </div>
         </section>
 
+        <section id="claudeSection" class="note-section claude-section" aria-labelledby="claudeHeading">
+          <div class="note-header">
+            <h3 id="claudeHeading">Claude's angle</h3>
+            <span id="claudeDate" class="note-date"></span>
+          </div>
+          <p class="claude-hint">Copies the research-angle prompt, your profile, your take and the full text, to paste into Claude. Nothing is sent from Keeper.</p>
+          <div id="claudeView"></div>
+          <div id="claudeEdit" hidden>
+            <label class="visually-hidden" for="claudeInput">Claude's angle</label>
+            <textarea id="claudeInput" dir="auto" class="note-input" rows="6" placeholder="Paste Claude's answer here. It is kept apart from your take and is never sent to the local model as your take."></textarea>
+            <div class="note-actions">
+              <button type="button" class="btn btn-secondary btn-small" id="claudeCancelBtn">Cancel</button>
+              <button type="button" class="btn btn-primary btn-small" id="claudeSaveBtn">Save</button>
+            </div>
+          </div>
+        </section>
+
         <div id="readerBody" class="reader-body"></div>
       </div>
     </div>
@@ -355,6 +372,7 @@
       <div id="setResult" class="range-vibe-result"></div>
       <div class="modal-actions">
         <button type="button" id="setCloseBtn" class="btn btn-secondary">Close</button>
+        <button type="button" id="setClaudeBtn" class="btn btn-secondary" hidden>Analyse in Claude</button>
         <button type="button" id="setSaveBtn" class="btn btn-primary" hidden>Save to library</button>
       </div>
     </div>
@@ -459,6 +477,7 @@
   <script src="tagtools.js"></script>
   <script src="share.js"></script>
   <script src="ollama.js"></script>
+  <script src="claudeprompt.js"></script>
   <script src="app.js"></script>
 </body>
 </html>

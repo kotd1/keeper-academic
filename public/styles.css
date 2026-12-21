@@ -937,6 +937,12 @@ textarea {
 .note-hint { margin-right: auto; font-size: var(--fs-xs); color: var(--ink-faint); }
 @media (hover: none) { .note-hint { display: none; } }
 
+/* Claude's angle: same shape as your take, but a quiet rule — it is not yours. */
+.claude-section { border-inline-start-color: var(--ink-faint); }
+.claude-hint { font-size: var(--fs-xs); color: var(--ink-faint); margin: 0 0 8px; }
+.claude-text { font-size: 0.98rem; color: var(--ink-soft); }
+#claudeView .note-actions { justify-content: flex-start; }
+
 .article-note {
   margin-top: 8px;
   padding-inline-start: 10px;

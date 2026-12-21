@@ -542,6 +542,7 @@ window.Ollama = {
   generateSetAnalysis,
   generateResearchAngle,
   researchAnglePrompt,
+  profileOrientation,
   parseJsonResponse,
   DEFAULTS: OLLAMA_DEFAULTS
 };

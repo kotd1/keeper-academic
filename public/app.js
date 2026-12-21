@@ -239,6 +239,9 @@ function initEventListeners() {
   // Your take (notes). Ctrl/Cmd+Enter saves from any note box.
   document.getElementById('noteSaveBtn').addEventListener('click', saveNote);
   document.getElementById('noteCancelBtn').addEventListener('click', cancelNoteEdit);
+  document.getElementById('claudeSaveBtn').addEventListener('click', saveClaudeAngle);
+  document.getElementById('claudeCancelBtn').addEventListener('click', renderClaudeAngle);
+  document.getElementById('setClaudeBtn').addEventListener('click', sendSetToClaude);
   const onCtrlEnter = (el, fn) => el.addEventListener('keydown', (e) => {
     if (e.key === 'Enter' && (e.ctrlKey || e.metaKey)) { e.preventDefault(); fn(); }
   });
@@ -682,6 +685,7 @@ async function openReader(id) {
     document.getElementById('readingStatusSelect').style.display = isVibe ? 'none' : '';
     document.getElementById('originalLink').style.display = isVibe ? 'none' : '';
     document.getElementById('insightsSection').style.display = isVibe ? 'none' : '';
+    document.getElementById('claudeSection').style.display = isVibe ? 'none' : '';
 
     // Academic metadata
     const acadMeta = document.getElementById('readerAcademicMeta');
@@ -733,6 +737,7 @@ async function openReader(id) {
     document.getElementById('readerPanel').classList.remove('hidden');
 
     renderNote();
+    renderClaudeAngle();
 
     // Load AI insights
     loadInsights(currentArticle.id);
@@ -850,6 +855,93 @@ async function deleteNote() {
   if (!confirm('Remove your take on this article?')) return;
   document.getElementById('noteInput').value = '';
   await saveNote();
+}
+
+// --- Ask Claude (export) and Claude's angle ---
+//
+// No API: the prompt goes to the share sheet or clipboard and the reader
+// pastes it into Claude, then can paste the answer back as "Claude's angle".
+// Claude's angle is not the note and is never sent to the local model.
+
+async function handToClaude(text) {
+  const outcome = await KeeperClaude.deliver(text);
+  if (outcome === 'copied') showToast('Copied — paste into Claude', { saved: true });
+  else if (outcome === 'failed') showToast("Couldn't copy the prompt — your browser blocked the clipboard");
+  return outcome;
+}
+
+async function sendArticleToClaude() {
+  if (!currentArticle) return;
+  const instructions = Ollama.researchAnglePrompt(researchProfile, 'prose');
+  await handToClaude(KeeperClaude.articlePrompt(currentArticle, instructions));
+}
+
+function renderClaudeAngle() {
+  const view = document.getElementById('claudeView');
+  const angle = currentArticle && currentArticle.claude_angle;
+  document.getElementById('claudeEdit').hidden = true;
+  view.hidden = false;
+  document.getElementById('claudeDate').textContent = angle ? formatNoteDate(currentArticle.claude_angle_updated_at) : '';
+  const send = '<button type="button" class="btn btn-secondary btn-small" onclick="sendArticleToClaude()">Research angle in Claude</button>';
+  if (angle) {
+    view.innerHTML = `<div class="note-text claude-text">${noteHtml(angle)}</div>
+      <div class="note-actions">${send}<button type="button" class="btn btn-secondary btn-small" onclick="editClaudeAngle()">Edit</button>
+      <button type="button" class="link-btn" onclick="deleteClaudeAngle()">Remove</button></div>`;
+  } else {
+    view.innerHTML = `<div class="note-actions">${send}<button type="button" class="btn btn-secondary btn-small" onclick="editClaudeAngle()">Paste Claude's angle</button></div>`;
+  }
+}
+
+function editClaudeAngle() {
+  const input = document.getElementById('claudeInput');
+  input.value = (currentArticle && currentArticle.claude_angle) || '';
+  document.getElementById('claudeView').hidden = true;
+  document.getElementById('claudeEdit').hidden = false;
+  input.focus();
+}
+
+async function saveClaudeAngle() {
+  if (!currentArticle) return;
+  const articleId = currentArticle.id;
+  const value = document.getElementById('claudeInput').value.trim();
+  if (value === (currentArticle.claude_angle || '')) { renderClaudeAngle(); return; }
+  const btn = document.getElementById('claudeSaveBtn');
+  btn.disabled = true;
+  try {
+    const res = await authFetch(`/api/articles/${articleId}/claude-angle`, {
+      method: 'PUT',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ claude_angle: value || null })
+    });
+    const body = await res.json().catch(() => ({}));
+    if (!res.ok) throw new Error(body.error || `server answered ${res.status}`);
+    if (currentArticle && currentArticle.id === articleId) {
+      currentArticle.claude_angle = body.claude_angle;
+      currentArticle.claude_angle_updated_at = body.claude_angle_updated_at;
+      renderClaudeAngle();
+    }
+    showToast(value ? "Claude's angle is saved" : "Claude's angle was removed", { saved: !!value });
+  } catch (error) {
+    showToast('Not saved: ' + error.message);
+  } finally {
+    btn.disabled = false;
+  }
+}
+
+async function deleteClaudeAngle() {
+  if (!currentArticle || !currentArticle.claude_angle) return;
+  if (!confirm("Remove Claude's angle on this article?")) return;
+  document.getElementById('claudeInput').value = '';
+  await saveClaudeAngle();
+}
+
+// The set currently shown in the Analyse window, for "Analyse in Claude".
+let claudeSet = null;
+
+async function sendSetToClaude() {
+  if (!claudeSet) return;
+  const orientation = Ollama.profileOrientation(researchProfile);
+  await handToClaude(KeeperClaude.setPrompt(claudeSet.articles, { label: claudeSet.label, orientation }));
 }
 
 // A link saved again with a note: keep what was already written and add the
@@ -1966,6 +2058,8 @@ async function analyseSet({ ids, tag, label }) {
   document.getElementById('setTitle').textContent = `Analyse ${label}`;
   saveBtn.hidden = true;
   lastSetAnalysis = null;
+  claudeSet = null;
+  document.getElementById('setClaudeBtn').hidden = true;
   result.innerHTML = '<div class="vibe-meta">Loading articles…</div>';
   modal.classList.remove('hidden');
 
@@ -1979,6 +2073,10 @@ async function analyseSet({ ids, tag, label }) {
     result.innerHTML = `<div class="vibe-meta set-error">Could not load the articles: ${escapeHtml(error.message)}</div>`;
     return;
   }
+
+  // Claude can read the set even without local summaries or Ollama.
+  claudeSet = { articles, label };
+  document.getElementById('setClaudeBtn').hidden = false;
 
   if (articles.length < 2) {
     result.innerHTML = '<div class="vibe-meta">Analysis needs at least two articles (saved analyses don\'t count).</div>';

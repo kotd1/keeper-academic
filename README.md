@@ -41,10 +41,17 @@ searchable place.
   saying where the article supports or challenges your view (the summary itself
   stays about the article), and Range Vibe reflects your notes as well as your
   reading
-- **Research profile and Research angle**: describe your own research once
-  (what you study, your concepts, methods, sites) and each article's insights
-  add puzzles, concepts it bears on, possible field sites and research
-  questions, turning everyday reading into research leads
+- **Research angle**: a separate button in the reader asks the model for a few
+  abductive observations (what is odd, telling or under-explained, reading the
+  text as a social artefact) and one or two sociological research questions.
+  On demand only, optionally with its own model. Your **research profile**
+  (what you study) is given as background only, so the model doesn't force
+  your concepts onto every article
+- **Ask Claude**: "Research angle in Claude" (reader) and "Analyse in Claude"
+  (Analyse window) put a ready-made prompt — instructions, your profile, your
+  take and the text — on the share sheet (phones) or clipboard, to paste into
+  Claude. Keeper itself never contacts Anthropic. Paste the answer back as
+  **Claude's angle**: kept apart from your take, and searchable
 - **Analyse a tag or a selection**: read several articles together — themes,
   tensions, how your takes line up, puzzles, field sites and research
   questions across the set — and save the result to your library

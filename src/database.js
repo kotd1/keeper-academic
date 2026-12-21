@@ -20,12 +20,16 @@ const LIST_COLUMNS = [
 export const NOTE_MAX_LENGTH = 10000;
 
 // Normalise a note from the client: trimmed text, or null for "no note".
-export function cleanNote(note) {
+export function cleanNote(note, max = NOTE_MAX_LENGTH) {
   if (note === undefined || note === null) return null;
   const text = String(note).replace(/\r\n/g, '\n').trim();
   if (!text) return null;
-  return text.slice(0, NOTE_MAX_LENGTH);
+  return text.slice(0, max);
 }
+
+// Claude's angle: text pasted back from Claude. Longer than a note, since it
+// is a full answer. Never sent to the local model as the reader's take.
+export const CLAUDE_ANGLE_MAX_LENGTH = 20000;
 
 // An article is "done" — out of My list, in the Done view — when its reading
 // status says so. This replaced a separate `archived` flag (migration 0004),
@@ -52,13 +56,13 @@ async function removeFts(db, id) {
 
 async function insertFts(db, id) {
   const row = await db.prepare(
-    'SELECT title, content, excerpt, author, site_name, note FROM articles WHERE id = ?'
+    'SELECT title, content, excerpt, author, site_name, note, claude_angle FROM articles WHERE id = ?'
   ).bind(id).first();
   if (!row) return;
   await db.prepare(
-    `INSERT INTO articles_fts(rowid, title, content, excerpt, author, site_name, note)
-     VALUES (?, ?, ?, ?, ?, ?, ?)`
-  ).bind(id, row.title, row.content, row.excerpt, row.author, row.site_name, row.note ?? null).run();
+    `INSERT INTO articles_fts(rowid, title, content, excerpt, author, site_name, note, claude_angle)
+     VALUES (?, ?, ?, ?, ?, ?, ?, ?)`
+  ).bind(id, row.title, row.content, row.excerpt, row.author, row.site_name, row.note ?? null, row.claude_angle ?? null).run();
 }
 
 // Turn free-text input into a valid FTS5 MATCH expression.
@@ -270,6 +274,18 @@ export function createArticleDb(db) {
       await removeFts(db, id);
       await db.prepare(
         'UPDATE articles SET note = ?, note_updated_at = ?, updated_at = ? WHERE id = ?'
+      ).bind(text, text ? now : null, now, id).run();
+      await insertFts(db, id);
+      return text;
+    },
+
+    // Set or clear Claude's angle. Indexed for search, same FTS ordering.
+    async updateClaudeAngle(id, value) {
+      const text = cleanNote(value, CLAUDE_ANGLE_MAX_LENGTH);
+      const now = Date.now();
+      await removeFts(db, id);
+      await db.prepare(
+        'UPDATE articles SET claude_angle = ?, claude_angle_updated_at = ?, updated_at = ? WHERE id = ?'
       ).bind(text, text ? now : null, now, id).run();
       await insertFts(db, id);
       return text;

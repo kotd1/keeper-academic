@@ -3,7 +3,7 @@
 
 import { Hono } from 'hono';
 import { cors } from 'hono/cors';
-import { createArticleDb, createTagDb, createInsightsDb, createSettingsDb, NOTE_MAX_LENGTH, PROFILE_KEY, PROFILE_MAX_LENGTH, getArticleSet, SET_MAX_ARTICLES } from './database.js';
+import { createArticleDb, createTagDb, createInsightsDb, createSettingsDb, NOTE_MAX_LENGTH, CLAUDE_ANGLE_MAX_LENGTH, PROFILE_KEY, PROFILE_MAX_LENGTH, getArticleSet, SET_MAX_ARTICLES } from './database.js';
 import { fetchArticle } from './fetcher.js';
 import { createZoteroClient, mapZoteroItem } from './zotero.js';
 import { isPublicHttpUrl, safeFetch } from './urlguard.js';
@@ -381,6 +381,29 @@ app.put('/api/articles/:id/note', async (c) => {
     const existing = await articleDb.findById(id);
     if (!existing) return json({ error: 'Article not found' }, 404);
     await articleDb.updateNote(id, body.note);
+    return json(await articleDb.findById(id));
+  } catch (error) {
+    return errorResponse(error);
+  }
+});
+
+// Claude's angle: text pasted back from Claude. Not the note, and never sent
+// to the local model as the reader's take.
+app.put('/api/articles/:id/claude-angle', async (c) => {
+  try {
+    const { articleDb } = getDb(c);
+    const id = parseInt(c.req.param('id'));
+    const body = await c.req.json().catch(() => ({}));
+    const value = body.claude_angle;
+    if (value !== null && typeof value !== 'string') {
+      return json({ error: 'claude_angle must be a string or null' }, 400);
+    }
+    if (typeof value === 'string' && value.length > CLAUDE_ANGLE_MAX_LENGTH) {
+      return json({ error: `Too long (max ${CLAUDE_ANGLE_MAX_LENGTH} characters)` }, 400);
+    }
+    const existing = await articleDb.findById(id);
+    if (!existing) return json({ error: 'Article not found' }, 404);
+    await articleDb.updateClaudeAngle(id, value);
     return json(await articleDb.findById(id));
   } catch (error) {
     return errorResponse(error);
