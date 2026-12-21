@@ -80,3 +80,27 @@ test('toFtsQuery neutralizes FTS5 syntax', () => {
   assert.equal(toFtsQuery('   '), null);
   assert.equal(toFtsQuery(''), null);
 });
+
+// D1 rejects undefined bind values (so did node:sqlite before Node 26, which
+// is how four tests failed there). create() must bind missing optional
+// fields as null.
+test('create() never binds undefined', async () => {
+  const bound = [];
+  const db = {
+    prepare() {
+      const stmt = {
+        bind: (...p) => {
+          if (p.some(v => v === undefined)) throw new TypeError('undefined cannot be bound');
+          bound.push(p);
+          return stmt;
+        },
+        run: async () => ({ meta: { last_row_id: 1 } }),
+        first: async () => ROW,
+        all: async () => ({ results: [] })
+      };
+      return stmt;
+    }
+  };
+  await createArticleDb(db).create({ url: 'https://a.example/', title: 't' });
+  assert.ok(bound.length > 0);
+});
