@@ -1871,7 +1871,7 @@ function angleButtonsHtml(hasAngle) {
 }
 
 function emptyInsightsHtml() {
-  return `<div class="insights-actions"><button class="btn btn-primary btn-small" onclick="generateArticleInsights()">Generate insights</button>${angleButtonsHtml(false)}</div><div id="angleArea"></div>`;
+  return `<div class="insights-actions"><button class="btn btn-primary btn-small" onclick="generateArticleInsights()">Summarise</button>${angleButtonsHtml(false)}</div><div id="angleArea"></div>`;
 }
 
 // Generate the research angle for the open article, on demand only.
@@ -1934,7 +1934,7 @@ function renderInsights(data) {
   let html = '';
 
   if (insightsAreStale(data)) {
-    html += `<div class="insight-stale">Your take has changed since these insights were generated. <button class="link-btn" onclick="generateArticleInsights()">Regenerate</button> to include it.</div>`;
+    html += `<div class="insight-stale">Your take has changed since this summary was made. <button class="link-btn" onclick="generateArticleInsights()">Re-summarise</button> to include it.</div>`;
   }
 
   if (data.summary) {
@@ -1982,8 +1982,8 @@ function renderInsights(data) {
 
   // An angle can exist without a summary (it is generated separately).
   const summaryBtn = data.summary
-    ? '<button class="btn btn-secondary btn-small" onclick="generateArticleInsights()">Regenerate</button>'
-    : '<button class="btn btn-primary btn-small" onclick="generateArticleInsights()">Generate insights</button>';
+    ? '<button class="btn btn-secondary btn-small" onclick="generateArticleInsights()">Re-summarise</button>'
+    : '<button class="btn btn-primary btn-small" onclick="generateArticleInsights()">Summarise</button>';
   container.innerHTML = (data.summary ? html : '') +
     `<div class="insights-actions">${summaryBtn}${angleButtonsHtml(!!data.research_angle)}</div><div id="angleArea"></div>`;
   document.getElementById('angleArea').innerHTML = researchAngleHtml(data.research_angle);
