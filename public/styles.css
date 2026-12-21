@@ -6,9 +6,22 @@
  * quiet: rules between rows instead of shadowed cards, sentence-case labels.
  *
  * Type: Literata (vendored, OFL) for titles and reading; the platform sans for
- * controls, so the UI feels native on Android and desktop alike.
+ * controls, so the UI feels native on Android and desktop alike. Hebrew is
+ * always Heebo (vendored as 'Keeper Hebrew', OFL, Hebrew subset only): its
+ * unicode-range limits it to Hebrew, so it sits early in both stacks without
+ * touching Latin text, and Hebrew reads the same in titles, notes and UI.
+ * Hebrew headings stay at 600 — Literata's heavier title weights look
+ * blotchy in a sans Hebrew face.
  */
 
+@font-face {
+  font-family: 'Keeper Hebrew';
+  font-style: normal;
+  font-display: swap;
+  font-weight: 100 900;
+  src: url(vendor/fonts/heebo-hebrew-wght-normal.woff2) format('woff2');
+  unicode-range: U+0590-05FF, U+200C-2010, U+20AA, U+25CC, U+FB1D-FB4F;
+}
 @font-face {
   font-family: 'Literata';
   font-style: normal;
@@ -53,8 +66,11 @@
   --ink-faint: #8b94a8;
   --rule: #dde1e8;
   --rule-strong: #c4cad6;
-  --hl: #ffe15a;
+  --hl: #cfe6fa;
   --hl-text: #1e2a4a;
+  /* The same blue, stronger, for thin marks (rules beside takes and quotes,
+     the filled favourite star): the pale fill alone vanishes on paper. */
+  --hl-mark: #5aa6e6;
   --danger: #b42318;
   --ok: #2e6b3f;
   --on-ink: #ffffff;
@@ -69,8 +85,11 @@
   --border: var(--rule);
 
   /* Type */
-  --serif: 'Literata', Georgia, 'Times New Roman', serif;
-  --sans: system-ui, -apple-system, 'Segoe UI', Roboto, 'Helvetica Neue', Arial, sans-serif;
+  --serif: 'Literata', 'Keeper Hebrew', Georgia, 'Times New Roman', serif;
+  /* 'Keeper Hebrew' goes first here: system-ui has its own Hebrew glyphs on
+     Windows, macOS and Android, which would win if it came second. Its
+     unicode-range keeps it off Latin text, which still gets system-ui. */
+  --sans: 'Keeper Hebrew', system-ui, -apple-system, 'Segoe UI', Roboto, 'Helvetica Neue', Arial, sans-serif;
   --fs-xs: 0.78rem;
   --fs-sm: 0.875rem;
   --fs-md: 1rem;
@@ -94,8 +113,9 @@
     --ink-faint: #737d92;
     --rule: #2d3340;
     --rule-strong: #3d4454;
-    --hl: rgba(255, 214, 72, 0.34);
-    --hl-text: #fff6d1;
+    --hl: rgba(120, 190, 245, 0.32);
+    --hl-text: #e3f2ff;
+    --hl-mark: #6fb4ec;
     --danger: #ff8a80;
     --ok: #8fd19e;
     --on-ink: #16191f;
@@ -258,7 +278,7 @@ textarea {
 }
 .btn-icon:hover { background: var(--paper); color: var(--ink); }
 .btn-icon.active { color: var(--ink); }
-.btn-icon.active .icon { fill: var(--hl); stroke: var(--ink); }
+.btn-icon.active .icon { fill: var(--hl-mark); stroke: var(--ink); }
 .btn-danger-icon:hover { color: var(--danger); }
 
 .link-btn {
@@ -557,7 +577,7 @@ textarea {
   pointer-events: none;
 }
 .grid-view.selecting .card-select { top: 14px; inset-inline-start: 10px; }
-.articles-list.selecting .article-card.selected { background: color-mix(in srgb, var(--hl) 14%, transparent); }
+.articles-list.selecting .article-card.selected { background: color-mix(in srgb, var(--hl) 55%, transparent); }
 
 /* Sits under the list as the last flex item, so it never covers a card. */
 .selection-bar {
@@ -662,7 +682,7 @@ textarea {
 }
 .article-actions button:hover { color: var(--ink); background: var(--paper); }
 .article-actions button.active { color: var(--ink); }
-.article-actions button.active .icon { fill: var(--hl); stroke: var(--ink); }
+.article-actions button.active .icon { fill: var(--hl-mark); stroke: var(--ink); }
 .article-actions .icon { width: 20px; height: 20px; }
 
 .article-meta {
@@ -840,6 +860,10 @@ textarea {
   font-family: var(--serif);
   font-size: var(--fs-2xl);
   font-weight: 650;
+}
+/* Hebrew titles: 600, not Literata's display weight (see the type note). */
+.reader-meta h1[dir="rtl"], .article-card[dir="rtl"] .article-title { font-weight: 600; }
+.reader-meta h1 {
   line-height: 1.18;
   letter-spacing: -0.012em;
   margin-bottom: 12px;
@@ -897,7 +921,7 @@ textarea {
 .reader-body a { color: var(--ink); text-decoration-color: var(--ink-faint); text-underline-offset: 3px; }
 .reader-body img { max-width: 100%; height: auto; border-radius: 4px; }
 .reader-body figcaption { font-family: var(--sans); font-size: var(--fs-sm); color: var(--ink-soft); margin-top: 6px; }
-.reader-body blockquote { padding-left: 1em; border-left: 3px solid var(--hl); color: var(--ink-soft); font-style: italic; }
+.reader-body blockquote { padding-left: 1em; border-left: 3px solid var(--hl-mark); color: var(--ink-soft); font-style: italic; }
 .reader-body pre { overflow-x: auto; font-size: 0.85em; background: var(--paper); padding: 12px; border-radius: var(--radius-sm); }
 .reader-body code { font-size: 0.88em; }
 .reader-body table { display: block; overflow-x: auto; border-collapse: collapse; font-family: var(--sans); font-size: var(--fs-sm); }
@@ -906,7 +930,7 @@ textarea {
 
 .abstract-display {
   padding: 4px 0 4px 18px;
-  border-left: 3px solid var(--hl);
+  border-left: 3px solid var(--hl-mark);
   margin-bottom: 1.5em;
 }
 .abstract-display h3 { font-family: var(--sans); font-size: var(--fs-sm); color: var(--ink-soft); margin: 0 0 6px; }
@@ -925,7 +949,7 @@ textarea {
   margin: 22px auto 0;
   padding-block: 2px;
   padding-inline: 16px 0;
-  border-inline-start: 3px solid var(--hl);
+  border-inline-start: 3px solid var(--hl-mark);
 }
 .note-header { display: flex; align-items: baseline; gap: 10px; margin-bottom: 8px; }
 .note-header h3 { font-size: var(--fs-sm); font-weight: 600; color: var(--ink-soft); }
@@ -948,7 +972,7 @@ textarea {
 .article-note {
   margin-top: 8px;
   padding-inline-start: 10px;
-  border-inline-start: 2px solid var(--hl);
+  border-inline-start: 2px solid var(--hl-mark);
   font-family: var(--serif);
   font-size: var(--fs-sm);
   line-height: 1.5;

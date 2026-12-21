@@ -15,12 +15,12 @@ Pocket-replacement app for saving/reading web articles and academic papers. Runs
 ### Frontend (vanilla JS, no build step)
 - `public/app.js` - Main UI logic, auth, article management
 - `public/ollama.js` - Ollama client (browser-side, talks to localhost)
-- `public/styles.css` - "Marginalia" design: tokens as CSS variables (light + `prefers-color-scheme: dark`), responsive breakpoints at 768px and 480px. The highlighter (`--hl`) is the one loud element — tags, the active view, the "Saved" toast; keep everything else quiet
+- `public/styles.css` - "Marginalia" design: tokens as CSS variables (light + `prefers-color-scheme: dark`), responsive breakpoints at 768px and 480px. The highlighter (`--hl`, light blue) is the one loud element — tags, the active view, the "Saved" toast; keep everything else quiet. Thin marks (rules beside takes and quotes, the filled favourite star) use the stronger `--hl-mark`, since the pale fill vanishes as a 2–3px line
 - `public/tagtools.js` - `KeeperTags`: tag suggestion, typo detection (`closestTag`), near-duplicate clustering (`findNearDuplicates`) and the chip tag field (`attach`). Plain script that sets a global, so Node tests can import it
 - `public/share.js` - `KeeperShare.extractUrl()`: first http(s) URL from share-sheet or clipboard text
 - `public/claudeprompt.js` - `KeeperClaude`: builds the "Ask Claude" prompts (`articlePrompt`, `setPrompt`) and hands them over (`deliver`: share sheet on touch devices, else clipboard). Plain script that sets a global; makes no network calls
 - `public/mobile.html` - Save page: saves on arrival, tags afterwards, Undo. Page-specific CSS/JS inline; reuses `styles.css`, `tagtools.js`, `share.js`
-- Fonts: Literata vendored in `public/vendor/fonts/` (OFL); UI text uses the system sans
+- Fonts: Literata vendored in `public/vendor/fonts/` (OFL); UI text uses the system sans. Hebrew is always Heebo, vendored as `'Keeper Hebrew'` (Hebrew subset, OFL): its `unicode-range` keeps it off Latin text, so it sits second in `--serif` (Literata has no Hebrew) and *first* in `--sans` (system-ui carries its own Hebrew glyphs and would otherwise win). Hebrew titles render at 600 (`h1[dir="rtl"]`, `.article-card[dir="rtl"] .article-title`; the reader title gets `dir` from `textDir()`)
 - No framework, no bundler. All files served as-is.
 - **DOMPurify** and **pdf.js** are vendored in `public/vendor/` (unmodified npm dist builds), not CDN-loaded — so `script-src` is `'self' 'unsafe-inline'` with no third-party hosts. See `SECURITY.md` for how to refresh a version
 

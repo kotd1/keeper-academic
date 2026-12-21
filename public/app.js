@@ -659,6 +659,7 @@ async function openReader(id) {
     currentArticle = await response.json();
 
     document.getElementById('readerTitle').textContent = currentArticle.title;
+    document.getElementById('readerTitle').dir = textDir(currentArticle.title);
     document.getElementById('readerAuthor').textContent = currentArticle.author || '';
     document.getElementById('readerSite').textContent = currentArticle.site_name || currentArticle.publication || '';
     document.getElementById('readerTime').textContent = currentArticle.reading_time ? `${currentArticle.reading_time} min read` : '';
