@@ -130,7 +130,9 @@ function prepareText(content, maxTokens = 6000) {
 // Stream a generation from Ollama, calling onToken for each chunk
 // minPredict: a floor on the output limit for prompts whose answer is known to
 // be long (set analysis); 0 ("unlimited") is left alone.
-async function generate(prompt, { onToken, onThinking, onDone, onError, onModelFallback, signal, minPredict = 0 } = {}) {
+// format: optional JSON schema. Ollama then constrains decoding so the output
+// is valid JSON of that shape (structured outputs).
+async function generate(prompt, { onToken, onThinking, onDone, onError, onModelFallback, signal, minPredict = 0, format } = {}) {
   const { url, model: configuredModel, numCtx } = getSettings();
   const stored = localStorage.getItem('keeper_ollama_num_predict');
   const configuredPredict = stored === null
@@ -159,6 +161,7 @@ async function generate(prompt, { onToken, onThinking, onDone, onError, onModelF
         // Reasoning-capable models (gemma4, qwen3, deepseek-r1) otherwise emit a
         // long thinking trace we never render and then discard. We only want the JSON.
         think: false,
+        ...(format ? { format } : {}),
         options
       }),
       signal
@@ -253,8 +256,12 @@ Source: ${article.site_name || ''}
 `;
   const prompt = head + prepareText(article.content, textBudget(head.length));
 
-  const raw = await generate(prompt, callbacks);
-  return parseJsonResponse(raw);
+  const schema = jsonSchema({
+    summary: STR, key_points: STRS, suggested_tags: STRS,
+    ...(take.field ? { take_response: STR } : {}),
+    ...(angle.field ? { research_angle: jsonSchema({ puzzles: STRS, concepts: STRS, field_sites: STRS, questions: STRS }) } : {})
+  }, ['summary', 'key_points', 'suggested_tags', ...(take.field ? ['take_response'] : [])]);
+  return generateJson(prompt, schema, callbacks);
 }
 
 // Generate academic paper insights (methodology, findings, limitations)
@@ -288,8 +295,12 @@ DOI: ${article.doi || ''}
 
 ${text}`;
 
-  const raw = await generate(prompt, callbacks);
-  return parseJsonResponse(raw);
+  const schema = jsonSchema({
+    summary: STR, methodology: STR, key_findings: STRS, limitations: STRS, relevance: STR, suggested_tags: STRS,
+    ...(take.field ? { take_response: STR } : {}),
+    ...(angle.field ? { research_angle: jsonSchema({ puzzles: STRS, concepts: STRS, field_sites: STRS, questions: STRS }) } : {})
+  }, ['summary', 'key_findings', 'suggested_tags', ...(take.field ? ['take_response'] : [])]);
+  return generateJson(prompt, schema, callbacks);
 }
 
 // Generate Range Vibe summary
@@ -354,8 +365,12 @@ ${articleSummaries}
 
 Respond with ONLY valid JSON, no other text.`;
 
-  const raw = await generate(prompt, callbacks);
-  return parseJsonResponse(raw);
+  const schema = jsonSchema({
+    themes: { type: 'array', items: jsonSchema({ name: STR, description: STR, items: STRS }, ['name', 'description', 'items']) },
+    gaps: STRS,
+    connections: STRS
+  }, ['themes', 'gaps', 'connections']);
+  return generateJson(prompt, schema, callbacks);
 }
 
 // Analyse a chosen set of articles (a tag, or a hand-picked selection) as a
@@ -406,23 +421,59 @@ Articles:
     return `[${i + 1}] "${field(a.title)}"${meta ? ` (${meta})` : ''}${tags}${summary}${note}`;
   }).join('\n');
 
-  const raw = await generate(head + lines, { ...callbacks, minPredict: SET_PREDICT });
-  return parseJsonResponse(raw);
+  const schema = jsonSchema({
+    overview: STR,
+    themes: { type: 'array', items: jsonSchema({ name: STR, description: STR, items: { type: 'array', items: { type: 'integer' } } }, ['name', 'description', 'items']) },
+    tensions: STRS,
+    ...(hasNotes ? { my_takes: STR } : {}),
+    puzzles: STRS, field_sites: STRS, questions: STRS
+  }, ['overview', 'themes', 'tensions', 'puzzles', 'field_sites', 'questions', ...(hasNotes ? ['my_takes'] : [])]);
+  return generateJson(head + lines, schema, { ...callbacks, minPredict: SET_PREDICT });
 }
 
-// Try to extract JSON from LLM response (handles markdown fences, extra text)
-function parseJsonResponse(raw) {
-  let cleaned = raw.trim();
-  // Remove markdown code fences
-  cleaned = cleaned.replace(/^```(?:json)?\s*/i, '').replace(/\s*```$/i, '');
-  // Try to find JSON object
-  const match = cleaned.match(/\{[\s\S]*\}/);
-  if (match) {
-    try {
-      return JSON.parse(match[0]);
-    } catch { /* fall through */ }
+// --- JSON output ---
+
+const STR = { type: 'string' };
+const STRS = { type: 'array', items: { type: 'string' } };
+function jsonSchema(properties, required = Object.keys(properties)) {
+  return { type: 'object', properties, required };
+}
+
+// Generate, constrained to `schema`, and parse. One retry on unparseable
+// output; after that the caller gets { _parseError: true, raw } and shows a
+// short failure message — raw model output is never shown as content.
+async function generateJson(prompt, schema, callbacks = {}) {
+  let result = parseJsonResponse(await generate(prompt, { ...callbacks, format: schema }));
+  if (result._parseError && !(callbacks.signal && callbacks.signal.aborted)) {
+    result = parseJsonResponse(await generate(prompt, { ...callbacks, format: schema }));
   }
-  return { summary: raw, key_points: [], suggested_tags: [] };
+  return result;
+}
+
+// Extract a JSON object from model output: strips code fences and any text
+// around the object, and repairs typographic quotes if the first parse fails.
+// (Quotes are only swapped on the retry: a valid answer can contain “quoted”
+// words inside a string, which a blanket swap would turn into broken JSON.)
+function parseJsonResponse(raw) {
+  const text = String(raw ?? '').trim()
+    .replace(/^```[a-z]*\s*/i, '')
+    .replace(/\s*```\s*$/, '');
+  const start = text.indexOf('{');
+  const end = text.lastIndexOf('}');
+  if (start !== -1 && end > start) {
+    const candidate = text.slice(start, end + 1);
+    const attempts = [
+      candidate,
+      candidate.replace(/[\u201C\u201D\u201E\u201F\u2033\u2036]/g, '"').replace(/[\u2018\u2019\u201A\u201B\u2032\u2035]/g, "'")
+    ];
+    for (const attempt of attempts) {
+      try {
+        const value = JSON.parse(attempt);
+        if (value && typeof value === 'object' && !Array.isArray(value)) return value;
+      } catch { /* try the next repair */ }
+    }
+  }
+  return { _parseError: true, raw: String(raw ?? '') };
 }
 
 window.Ollama = {
@@ -437,5 +488,6 @@ window.Ollama = {
   generateResearchThemes,
   setResearchProfile,
   generateSetAnalysis,
+  parseJsonResponse,
   DEFAULTS: OLLAMA_DEFAULTS
 };

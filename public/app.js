@@ -1394,6 +1394,15 @@ function saveOllamaSettings() {
 
 // --- Article Insights ---
 
+// While a JSON answer streams in, show progress, never the half-written JSON.
+function generatingText(full) {
+  const words = String(full || '').split(/\s+/).filter(Boolean).length;
+  return words ? `Writing… (${words} words so far)` : 'Thinking…';
+}
+
+const GENERATE_FAILED_HTML = (retryCall) =>
+  `<p class="set-error">Couldn't generate — try again.</p><button class="btn btn-primary btn-small" onclick="${retryCall}">Try again</button>`;
+
 // Track background generation jobs: articleId -> { active, articleId }
 window._insightJobs = {};
 
@@ -1432,7 +1441,7 @@ async function _runInsightJob(articleId, article, tagNames) {
         // Only update UI if we're still viewing this article
         const streamEl = document.getElementById('insightsStream');
         if (streamEl && currentArticle && currentArticle.id === articleId) {
-          streamEl.textContent = full;
+          streamEl.textContent = generatingText(full);
         }
       },
       onModelFallback(previous, replacement) {
@@ -1441,6 +1450,16 @@ async function _runInsightJob(articleId, article, tagNames) {
     });
 
     if (!job.active) return; // cancelled
+
+    if (insights._parseError) {
+      // Already retried once in generateJson(). Save nothing; offer a retry.
+      if (currentArticle && currentArticle.id === articleId) {
+        document.getElementById('insightsContent').innerHTML = GENERATE_FAILED_HTML('generateArticleInsights()');
+      } else {
+        showToast(`Couldn't generate insights for "${article.title.substring(0, 40)}…" — try again`);
+      }
+      return;
+    }
 
     const model = Ollama.getSettings().model;
     const insightData = {
@@ -1562,6 +1581,11 @@ async function startBatchInsights(list) {
 
       if (!window._batchQueue || !window._batchQueue.active) break;
 
+      if (insights._parseError) {
+        window._batchQueue.failed = (window._batchQueue.failed || 0) + 1;
+        continue; // never save unparseable output
+      }
+
       const model = Ollama.getSettings().model;
       await authFetch(`/api/articles/${article.id}/insights`, {
         method: 'PUT',
@@ -1585,8 +1609,10 @@ async function startBatchInsights(list) {
   }
 
   if (window._batchQueue) {
-    const completed = window._batchQueue.active ? window._batchQueue.total : window._batchQueue.current;
-    showToast(`Batch complete: ${completed}/${window._batchQueue.total} articles summarized`);
+    const q = window._batchQueue;
+    const attempted = q.active ? q.total : q.current;
+    const failed = q.failed || 0;
+    showToast(`Batch complete: ${attempted - failed}/${q.total} articles summarised${failed ? ` · ${failed} couldn't be generated — try them again` : ''}`);
   }
   window._batchQueue = null;
   document.getElementById('batchProgress').classList.add('hidden');
@@ -1932,12 +1958,16 @@ async function runSetAnalysis(articles, { tag, label, meta }) {
       signal: abort.signal,
       onToken(token, full) {
         const el = document.getElementById('setStream');
-        if (el) el.textContent = full;
+        if (el) el.textContent = generatingText(full);
       },
       onModelFallback(previous, replacement) {
         showToast(`${previous} is no longer installed — using ${replacement}`);
       }
     });
+    if (data._parseError) {
+      result.innerHTML = `<div class="vibe-meta">${meta}</div><p class="set-error">Couldn't generate — try again.</p>`;
+      return;
+    }
     lastSetAnalysis = { label, tag, data, articles, meta };
     result.innerHTML = `<div class="vibe-meta">${meta}</div>${setAnalysisHtml(data, articles)}`;
     document.getElementById('setSaveBtn').hidden = false;
@@ -1987,9 +2017,6 @@ function setAnalysisHtml(data, articles) {
     if (!value || (Array.isArray(value) && !value.length)) continue;
     html += `<h2>${title}</h2>` + (Array.isArray(value) ? setList(value) : `<p>${escapeHtml(String(value))}</p>`);
   }
-  // The model's JSON didn't parse (often cut off by the output limit): show
-  // what it wrote rather than nothing.
-  if (!html && data.summary) html = `<p class="set-raw">${escapeHtml(data.summary)}</p>`;
   html += `<h2>Articles</h2><ol class="set-articles">${articles.map(a => `<li>${escapeHtml(a.title)}</li>`).join('')}</ol>`;
   return `<div class="set-analysis">${html}</div>`;
 }
@@ -2081,10 +2108,15 @@ async function runRangeVibe(days, startTs, endTs) {
     try {
       themesData = await Ollama.generateResearchThemes(articles, rangeLabel, {
         onToken(token, full) {
-          document.getElementById('themeStream').textContent = full;
+          document.getElementById('themeStream').textContent = generatingText(full);
         }
       });
-      renderResearchThemes(themesData, resultDiv);
+      if (themesData._parseError) {
+        document.getElementById('themeStream').textContent = "Couldn't analyse themes — try again.";
+        themesData = null;
+      } else {
+        renderResearchThemes(themesData, resultDiv);
+      }
     } catch {
       // Theme analysis is bonus — don't fail the whole vibe
     }
