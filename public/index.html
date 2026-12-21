@@ -116,6 +116,7 @@
         <div class="search-box">
           <input type="search" id="searchInput" placeholder="Search your library" aria-label="Search your library" />
         </div>
+        <button class="btn btn-secondary btn-small select-toggle" id="selectModeBtn" type="button" aria-pressed="false" title="Pick articles to analyse together">Select</button>
         <div class="view-toggle" role="group" aria-label="Layout">
           <button class="view-btn active" data-layout="list">List</button>
           <button class="view-btn" data-layout="grid">Grid</button>
@@ -124,6 +125,13 @@
       <div id="activeFilter" class="active-filter" hidden></div>
 
       <div id="articlesList" class="articles-list list-view"></div>
+
+      <div id="selectionBar" class="selection-bar" hidden>
+        <span id="selectionCount" role="status" aria-live="polite"></span>
+        <button type="button" class="link-btn" id="selectionClearBtn">Clear</button>
+        <button type="button" class="btn btn-secondary btn-small" id="selectionDoneBtn">Done</button>
+        <button type="button" class="btn btn-primary btn-small" id="selectionAnalyseBtn">Analyse</button>
+      </div>
     </main>
 
     <div id="readerPanel" class="reader-panel hidden" role="dialog" aria-label="Reader">
@@ -332,6 +340,18 @@
       <div id="rangeVibeResult" class="range-vibe-result" style="display:none;"></div>
       <div class="modal-actions">
         <button id="rangeVibeCloseBtn" class="btn btn-secondary">Close</button>
+      </div>
+    </div>
+  </div>
+
+  <div id="setModal" class="modal hidden" role="dialog" aria-labelledby="setTitle">
+    <div class="modal-content modal-wide">
+      <h2 id="setTitle">Analyse</h2>
+      <p id="setIntro">The AI reads these articles together — their summaries, your takes and your research profile — and looks for what they add up to.</p>
+      <div id="setResult" class="range-vibe-result"></div>
+      <div class="modal-actions">
+        <button type="button" id="setCloseBtn" class="btn btn-secondary">Close</button>
+        <button type="button" id="setSaveBtn" class="btn btn-primary" hidden>Save to library</button>
       </div>
     </div>
   </div>

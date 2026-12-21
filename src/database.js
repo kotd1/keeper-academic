@@ -358,6 +358,42 @@ export function createInsightsDb(db) {
   };
 }
 
+// Most articles one set analysis will take; the prompt has to fit a local
+// model's context, and the client trims further.
+export const SET_MAX_ARTICLES = 100;
+
+// Same row shape as getArticlesInRange, for an explicit set of articles: by
+// id list, or every article with a tag. Oldest first, so the model can see
+// how your takes changed over time.
+export async function getArticleSet(db, { ids, tag } = {}) {
+  const select = `SELECT a.id, a.title, a.excerpt, a.site_name, a.created_at,
+           a.source, a.author, a.item_type, a.note,
+           ai.summary as insight_summary,
+           GROUP_CONCAT(t.name) as tags
+    FROM articles a
+    LEFT JOIN article_tags at ON a.id = at.article_id
+    LEFT JOIN tags t ON at.tag_id = t.id
+    LEFT JOIN article_insights ai ON a.id = ai.article_id`;
+  const tail = ` GROUP BY a.id ORDER BY a.created_at ASC LIMIT ${SET_MAX_ARTICLES}`;
+
+  if (Array.isArray(ids) && ids.length) {
+    const list = ids.slice(0, SET_MAX_ARTICLES);
+    const result = await db.prepare(
+      `${select} WHERE a.id IN (${list.map(() => '?').join(', ')})${tail}`
+    ).bind(...list).all();
+    return result.results;
+  }
+  if (tag) {
+    const result = await db.prepare(
+      `${select} WHERE a.id IN (
+         SELECT at2.article_id FROM article_tags at2 JOIN tags t2 ON t2.id = at2.tag_id WHERE t2.name = ?
+       )${tail}`
+    ).bind(tag).all();
+    return result.results;
+  }
+  return [];
+}
+
 export function createTagDb(db) {
   return {
     // `tags.name` is UNIQUE but case-sensitive, so a plain INSERT OR IGNORE

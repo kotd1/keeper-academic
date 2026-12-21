@@ -537,6 +537,51 @@ textarea {
 }
 
 .active-filter .tag { cursor: default; }
+.active-filter .analyse-tag-btn { margin-left: auto; }
+
+/* --- Select and analyse --- */
+
+.select-toggle.active { background: var(--hl); color: var(--hl-text); border-color: transparent; }
+
+.card-select { display: none; }
+.articles-list.selecting .article-card { padding-left: 34px; }
+.articles-list.selecting .card-select {
+  display: block;
+  position: absolute;
+  left: 6px;
+  top: 18px;
+  width: 18px;
+  height: 18px;
+  margin: 0;
+  accent-color: var(--ink);
+  pointer-events: none;
+}
+.grid-view.selecting .card-select { top: 14px; left: 10px; }
+.articles-list.selecting .article-card.selected { background: color-mix(in srgb, var(--hl) 14%, transparent); }
+
+/* Sits under the list as the last flex item, so it never covers a card. */
+.selection-bar {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  padding: 10px 24px;
+  border-top: 1px solid var(--rule);
+  background: var(--surface);
+  font-size: var(--fs-sm);
+}
+.selection-bar[hidden] { display: none; }
+.selection-bar #selectionCount { margin-right: auto; color: var(--ink-soft); }
+
+.set-analysis h2 { font-family: var(--serif); font-size: var(--fs-md); font-weight: 650; margin: 16px 0 4px; }
+.set-analysis h3 { font-size: var(--fs-sm); font-weight: 600; margin: 10px 0 2px; }
+.set-analysis p, .set-analysis li { font-size: var(--fs-sm); line-height: 1.55; }
+.set-analysis ul, .set-analysis ol { padding-left: 1.3em; }
+.set-analysis li + li { margin-top: 3px; }
+.set-articles { color: var(--ink-soft); }
+.set-raw { white-space: pre-wrap; }
+.set-missing { font-size: var(--fs-sm); color: var(--ink-soft); margin: 8px 0; }
+.set-choice { display: flex; flex-wrap: wrap; gap: 8px; }
+.set-error { color: var(--danger); }
 
 .articles-list {
   flex: 1;
@@ -1350,6 +1395,18 @@ textarea {
   /* Notes has no slot in the bottom bar, so the drawer keeps that one view. */
   .nav:has(.nav-item[data-view="notes"]) { display: block; margin-bottom: 8px; }
   .nav-item:not([data-view="notes"]) { display: none; }
+
+  /* The selection bar floats just above the bottom bar, which is fixed. */
+  .selection-bar {
+    position: fixed;
+    left: 0;
+    right: 0;
+    bottom: calc(var(--bottom-bar-h) + env(safe-area-inset-bottom));
+    z-index: 60;
+    padding: 10px 16px;
+    box-shadow: 0 -4px 16px rgba(15, 22, 40, 0.12);
+  }
+  .articles-list.selecting { padding-bottom: calc(var(--bottom-bar-h) + 84px + env(safe-area-inset-bottom)); }
 
   .toolbar {
     padding: calc(10px + env(safe-area-inset-top)) 16px 8px;

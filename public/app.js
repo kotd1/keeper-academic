@@ -331,6 +331,19 @@ function initEventListeners() {
   // Check Ollama status on load
   updateOllamaStatus();
 
+  // Select articles and analyse them together (or a whole tag)
+  document.getElementById('selectModeBtn').addEventListener('click', () => setSelectMode(!selectMode));
+  document.getElementById('selectionDoneBtn').addEventListener('click', () => setSelectMode(false));
+  document.getElementById('selectionClearBtn').addEventListener('click', () => {
+    selectedIds.clear();
+    renderSelection();
+  });
+  document.getElementById('selectionAnalyseBtn').addEventListener('click', () => {
+    analyseSet({ ids: [...selectedIds], label: `${selectedIds.size} selected articles` });
+  });
+  document.getElementById('setCloseBtn').addEventListener('click', closeSetModal);
+  document.getElementById('setSaveBtn').addEventListener('click', saveSetAnalysis);
+
   // Research profile
   document.getElementById('profileBtn').addEventListener('click', openProfile);
   document.getElementById('profileCancelBtn').addEventListener('click', () => {
@@ -483,7 +496,8 @@ function renderActiveFilter() {
     return;
   }
   bar.innerHTML = `<span>Tagged</span><span class="tag"><span>${escapeHtml(currentTag)}</span></span>
-    <button class="link-btn" type="button" onclick="filterByTag('${escapeJsAttr(currentTag)}')">Show all</button>`;
+    <button class="link-btn" type="button" onclick="filterByTag('${escapeJsAttr(currentTag)}')">Show all</button>
+    <button class="btn btn-secondary btn-small analyse-tag-btn" type="button" onclick="analyseSet({ tag: '${escapeJsAttr(currentTag)}', label: 'tag “' + '${escapeJsAttr(currentTag)}' + '”' })">Analyse this tag</button>`;
   bar.hidden = false;
 }
 
@@ -558,7 +572,8 @@ function renderArticles(articles) {
     const done = isDone(article);
     const doneTitle = doneLabel(done);
     return `
-    <div class="article-card" data-id="${article.id}">
+    <div class="article-card${selectedIds.has(article.id) ? ' selected' : ''}" data-id="${article.id}">
+      <input type="checkbox" class="card-select" tabindex="-1" aria-label="Select “${escapeHtml(article.title)}”" ${selectedIds.has(article.id) ? 'checked' : ''} />
       <div class="article-header">
         <h3 class="article-title">${escapeHtml(article.title)}</h3>
         <div class="article-actions">
@@ -583,10 +598,15 @@ function renderArticles(articles) {
     </div>
   `;}).join('');
 
-  // Add click listeners to cards
+  // Add click listeners to cards. In select mode a click picks the card.
   document.querySelectorAll('.article-card').forEach(card => {
     card.addEventListener('click', (e) => {
-      if (!e.target.closest('button') && !e.target.closest('.tag')) {
+      if (selectMode) {
+        if (e.target.closest('button') && !e.target.closest('.card-select')) return;
+        toggleSelected(parseInt(card.dataset.id), card);
+        return;
+      }
+      if (!e.target.closest('button') && !e.target.closest('.tag') && !e.target.closest('.card-select')) {
         openReader(parseInt(card.dataset.id));
       }
     });
@@ -1459,7 +1479,10 @@ function cancelInsights() {
 
 window._batchQueue = null;
 
-async function startBatchInsights() {
+// Summarise every article in `list` that has no insights yet — the visible
+// list by default (the "Summarise list" button passes a click event).
+async function startBatchInsights(list) {
+  const source = Array.isArray(list) ? list : allArticles;
   const { connected } = await Ollama.checkConnection();
   if (!connected) {
     showToast('Ollama not running. Start it with: ollama serve');
@@ -1470,7 +1493,7 @@ async function startBatchInsights() {
   showToast('Checking which articles need insights...');
   const articlesWithoutInsights = [];
 
-  for (const article of allArticles) {
+  for (const article of source) {
     try {
       const res = await authFetch(`/api/articles/${article.id}/insights`);
       const data = await res.json();
@@ -1774,6 +1797,215 @@ async function loadInsights(articleId) {
     }
   } catch {
     container.innerHTML = '<button class="btn btn-primary btn-small" onclick="generateArticleInsights()">Generate insights</button>';
+  }
+}
+
+// --- Select and analyse a set of articles ---
+//
+// Select mode turns cards into checkboxes; the selection survives switching
+// views and tags, so a set can be gathered from anywhere in the library.
+// analyseSet() also runs for a whole tag from the active-filter bar.
+
+let selectMode = false;
+const selectedIds = new Set();
+let lastSetAnalysis = null; // { label, tag, data, articles }
+
+function setSelectMode(on) {
+  selectMode = on;
+  if (!on) selectedIds.clear();
+  const btn = document.getElementById('selectModeBtn');
+  btn.classList.toggle('active', on);
+  btn.setAttribute('aria-pressed', on ? 'true' : 'false');
+  btn.textContent = on ? 'Selecting…' : 'Select';
+  document.getElementById('articlesList').classList.toggle('selecting', on);
+  if (on) closeReader();
+  renderSelection();
+}
+
+function toggleSelected(id, card) {
+  if (selectedIds.has(id)) selectedIds.delete(id);
+  else selectedIds.add(id);
+  card.classList.toggle('selected', selectedIds.has(id));
+  card.querySelector('.card-select').checked = selectedIds.has(id);
+  renderSelection();
+}
+
+function renderSelection() {
+  const bar = document.getElementById('selectionBar');
+  bar.hidden = !selectMode;
+  const n = selectedIds.size;
+  document.getElementById('selectionCount').textContent = n
+    ? `${n} selected`
+    : 'Tap articles to select them';
+  document.getElementById('selectionAnalyseBtn').disabled = n < 2;
+  document.getElementById('selectionClearBtn').hidden = n === 0;
+  document.querySelectorAll('.article-card').forEach(card => {
+    const on = selectedIds.has(parseInt(card.dataset.id));
+    card.classList.toggle('selected', on);
+    const box = card.querySelector('.card-select');
+    if (box) box.checked = on;
+  });
+}
+
+function closeSetModal() {
+  if (window._setAbort) window._setAbort.abort();
+  document.getElementById('setModal').classList.add('hidden');
+}
+
+async function analyseSet({ ids, tag, label }) {
+  const modal = document.getElementById('setModal');
+  const result = document.getElementById('setResult');
+  const saveBtn = document.getElementById('setSaveBtn');
+  document.getElementById('setTitle').textContent = `Analyse ${label}`;
+  saveBtn.hidden = true;
+  lastSetAnalysis = null;
+  result.innerHTML = '<div class="vibe-meta">Loading articles…</div>';
+  modal.classList.remove('hidden');
+
+  let articles;
+  try {
+    const query = ids ? `ids=${ids.join(',')}` : `tag=${encodeURIComponent(tag)}`;
+    const res = await authFetch(`/api/articles/set?${query}`);
+    if (!res.ok) throw new Error((await res.json().catch(() => ({}))).error || `server answered ${res.status}`);
+    articles = (await res.json()).filter(a => a.source !== 'vibe');
+  } catch (error) {
+    result.innerHTML = `<div class="vibe-meta set-error">Could not load the articles: ${escapeHtml(error.message)}</div>`;
+    return;
+  }
+
+  if (articles.length < 2) {
+    result.innerHTML = '<div class="vibe-meta">Analysis needs at least two articles (saved analyses don\'t count).</div>';
+    return;
+  }
+
+  const missing = articles.filter(a => !a.insight_summary);
+  const notes = articles.filter(a => a.note).length;
+  const meta = `${articles.length} articles · ${articles.length - missing.length} with AI summaries · ${notes} with your take`;
+
+  if (missing.length) {
+    result.innerHTML = `<div class="vibe-meta">${meta}</div>
+      <p class="set-missing">${missing.length === 1 ? 'One article has' : `${missing.length} articles have`} no AI summary yet, so the AI would only see ${missing.length === 1 ? 'its' : 'their'} title and excerpt. Summarising first gives a much better analysis, but takes a while.</p>
+      <div class="vibe-save-row set-choice">
+        <button type="button" class="btn btn-primary btn-small" id="setSummariseFirstBtn">Summarise them first</button>
+        <button type="button" class="btn btn-secondary btn-small" id="setAnyway">Analyse anyway</button>
+      </div>`;
+    document.getElementById('setAnyway').onclick = () => runSetAnalysis(articles, { ids, tag, label, meta });
+    document.getElementById('setSummariseFirstBtn').onclick = async () => {
+      result.innerHTML = `<div class="vibe-meta">Summarising ${missing.length} article${missing.length === 1 ? '' : 's'}… progress shows in the sidebar. You can close this window; summaries keep saving.</div>`;
+      await startBatchInsights(missing);
+      if (modal.classList.contains('hidden')) return;
+      analyseSet({ ids, tag, label });
+    };
+    return;
+  }
+
+  runSetAnalysis(articles, { ids, tag, label, meta });
+}
+
+async function runSetAnalysis(articles, { tag, label, meta }) {
+  const result = document.getElementById('setResult');
+  const { connected } = await Ollama.checkConnection();
+  if (!connected) {
+    result.innerHTML = `<div class="vibe-meta">${meta}</div><p class="set-error">Ollama is not running on this computer. Start it with <code>ollama serve</code> and try again.</p>`;
+    return;
+  }
+
+  result.innerHTML = `<div class="vibe-meta">${meta}</div><div id="setStream" class="insights-stream">Reading the articles together…</div>`;
+  const abort = new AbortController();
+  window._setAbort = abort;
+  try {
+    const data = await Ollama.generateSetAnalysis(articles, label, {
+      signal: abort.signal,
+      onToken(token, full) {
+        const el = document.getElementById('setStream');
+        if (el) el.textContent = full;
+      },
+      onModelFallback(previous, replacement) {
+        showToast(`${previous} is no longer installed — using ${replacement}`);
+      }
+    });
+    lastSetAnalysis = { label, tag, data, articles, meta };
+    result.innerHTML = `<div class="vibe-meta">${meta}</div>${setAnalysisHtml(data, articles)}`;
+    document.getElementById('setSaveBtn').hidden = false;
+  } catch (error) {
+    if (error.name === 'AbortError') return;
+    result.innerHTML = `<div class="vibe-meta">${meta}</div><p class="set-error">Analysis failed: ${escapeHtml(error.message)}</p>`;
+  } finally {
+    if (window._setAbort === abort) window._setAbort = null;
+  }
+}
+
+// The model refers to articles by their number in the prompt ([1], [2]…).
+function setItemTitle(ref, articles) {
+  const n = typeof ref === 'number' ? ref : parseInt(String(ref).replace(/[^\d]/g, ''), 10);
+  if (Number.isInteger(n) && articles[n - 1] && /^\[?\s*\d+\s*\]?$/.test(String(ref).trim())) return articles[n - 1].title;
+  return String(ref);
+}
+
+function setList(items) {
+  return `<ul>${items.map(i => `<li>${escapeHtml(typeof i === 'string' ? i : Object.values(i || {}).join(' — '))}</li>`).join('')}</ul>`;
+}
+
+// Plain, sanitizable HTML — used in the modal and as the saved entry's body.
+function setAnalysisHtml(data, articles) {
+  const arr = (v) => Array.isArray(v) ? v.filter(Boolean) : v ? [v] : [];
+  let html = '';
+  if (data.overview) html += `<h2>What these add up to</h2><p>${escapeHtml(data.overview)}</p>`;
+  const themes = arr(data.themes).filter(t => t && typeof t === 'object' && t.name);
+  if (themes.length) {
+    html += '<h2>Themes</h2>';
+    for (const t of themes) {
+      html += `<h3>${escapeHtml(t.name)}</h3>`;
+      if (t.description) html += `<p>${escapeHtml(t.description)}</p>`;
+      const items = arr(t.items).map(i => setItemTitle(i, articles));
+      if (items.length) html += setList(items);
+    }
+  }
+  const sections = [
+    ['tensions', 'Tensions'],
+    ['my_takes', 'Your takes across the set'],
+    ['puzzles', 'Puzzles'],
+    ['field_sites', 'Possible field sites'],
+    ['questions', 'Research questions']
+  ];
+  for (const [key, title] of sections) {
+    const value = data[key];
+    if (!value || (Array.isArray(value) && !value.length)) continue;
+    html += `<h2>${title}</h2>` + (Array.isArray(value) ? setList(value) : `<p>${escapeHtml(String(value))}</p>`);
+  }
+  // The model's JSON didn't parse (often cut off by the output limit): show
+  // what it wrote rather than nothing.
+  if (!html && data.summary) html = `<p class="set-raw">${escapeHtml(data.summary)}</p>`;
+  html += `<h2>Articles</h2><ol class="set-articles">${articles.map(a => `<li>${escapeHtml(a.title)}</li>`).join('')}</ol>`;
+  return `<div class="set-analysis">${html}</div>`;
+}
+
+async function saveSetAnalysis() {
+  if (!lastSetAnalysis) return;
+  const { label, tag, data, articles, meta } = lastSetAnalysis;
+  const btn = document.getElementById('setSaveBtn');
+  btn.disabled = true;
+  try {
+    const res = await authFetch('/api/articles', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({
+        source: 'vibe',
+        title: `Analysis: ${label} (${new Date().toLocaleDateString()})`,
+        content: `<p class="vibe-meta">${escapeHtml(meta)}</p>${setAnalysisHtml(data, articles)}`,
+        excerpt: String(data.overview || data.summary || '').substring(0, 200),
+        tags: tag ? [tag] : []
+      })
+    });
+    if (!res.ok) throw new Error(`server answered ${res.status}`);
+    showToast('Analysis saved to your library', { saved: true });
+    btn.hidden = true;
+    loadArticles();
+    loadTags();
+  } catch (error) {
+    showToast('Not saved: ' + error.message);
+  } finally {
+    btn.disabled = false;
   }
 }
 

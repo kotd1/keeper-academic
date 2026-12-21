@@ -3,7 +3,7 @@
 
 import { Hono } from 'hono';
 import { cors } from 'hono/cors';
-import { createArticleDb, createTagDb, createInsightsDb, createSettingsDb, NOTE_MAX_LENGTH, PROFILE_KEY, PROFILE_MAX_LENGTH } from './database.js';
+import { createArticleDb, createTagDb, createInsightsDb, createSettingsDb, NOTE_MAX_LENGTH, PROFILE_KEY, PROFILE_MAX_LENGTH, getArticleSet, SET_MAX_ARTICLES } from './database.js';
 import { fetchArticle } from './fetcher.js';
 import { createZoteroClient, mapZoteroItem } from './zotero.js';
 import { isPublicHttpUrl, safeFetch } from './urlguard.js';
@@ -226,6 +226,28 @@ app.get('/api/articles/range', async (c) => {
       return json({ error: 'start and end timestamps required' }, 400);
     }
     const articles = await insightsDb.getArticlesInRange(start, end);
+    return json(articles);
+  } catch (error) {
+    return errorResponse(error);
+  }
+});
+
+// A chosen set of articles for cross-article analysis: ?ids=1,2,3 or ?tag=name.
+// Must be registered before /api/articles/:id.
+app.get('/api/articles/set', async (c) => {
+  try {
+    const url = new URL(c.req.url);
+    const idsParam = url.searchParams.get('ids');
+    const tag = url.searchParams.get('tag');
+    let ids;
+    if (idsParam) {
+      ids = [...new Set(idsParam.split(',').map(s => parseInt(s, 10)).filter(n => Number.isInteger(n) && n > 0))];
+      if (!ids.length) return json({ error: 'ids must be a comma-separated list of article ids' }, 400);
+      if (ids.length > SET_MAX_ARTICLES) return json({ error: `At most ${SET_MAX_ARTICLES} articles` }, 400);
+    } else if (!tag || !tag.trim()) {
+      return json({ error: 'ids or tag required' }, 400);
+    }
+    const articles = await getArticleSet(c.env.DB, ids ? { ids } : { tag: tag.trim() });
     return json(articles);
   } catch (error) {
     return errorResponse(error);

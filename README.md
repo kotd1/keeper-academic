@@ -45,6 +45,9 @@ searchable place.
   (what you study, your concepts, methods, sites) and each article's insights
   add puzzles, concepts it bears on, possible field sites and research
   questions, turning everyday reading into research leads
+- **Analyse a tag or a selection**: read several articles together — themes,
+  tensions, how your takes line up, puzzles, field sites and research
+  questions across the set — and save the result to your library
 - A separate academic prompt for papers — methodology, key findings,
   limitations, relevance
 - Batch processing with progress and cancellation

@@ -77,13 +77,13 @@ function htmlToText(html) {
 // Room left for the article itself once the rest of the prompt and the
 // answer are accounted for. Ollama drops the START of an over-long prompt —
 // the instructions — so the article has to give way, not the other way round.
-function textBudget(otherPromptChars) {
+function textBudget(otherPromptChars, { minPredict = 0, max = 6000 } = {}) {
   const { numCtx } = getSettings();
   const stored = parseInt(localStorage.getItem('keeper_ollama_num_predict'), 10);
-  const numPredict = Number.isFinite(stored) && stored > 0 ? stored : OLLAMA_DEFAULTS.numPredict;
+  const numPredict = Math.max(minPredict, Number.isFinite(stored) && stored > 0 ? stored : OLLAMA_DEFAULTS.numPredict);
   const ctx = numCtx || OLLAMA_DEFAULTS.numCtx;
   const budget = ctx - numPredict - Math.ceil(otherPromptChars / 4) - 200;
-  return Math.max(1000, Math.min(6000, budget));
+  return Math.max(1000, Math.min(max, budget));
 }
 
 // --- Research profile ---
@@ -128,12 +128,15 @@ function prepareText(content, maxTokens = 6000) {
 }
 
 // Stream a generation from Ollama, calling onToken for each chunk
-async function generate(prompt, { onToken, onThinking, onDone, onError, onModelFallback, signal } = {}) {
+// minPredict: a floor on the output limit for prompts whose answer is known to
+// be long (set analysis); 0 ("unlimited") is left alone.
+async function generate(prompt, { onToken, onThinking, onDone, onError, onModelFallback, signal, minPredict = 0 } = {}) {
   const { url, model: configuredModel, numCtx } = getSettings();
   const stored = localStorage.getItem('keeper_ollama_num_predict');
-  const numPredict = stored === null
+  const configuredPredict = stored === null
     ? OLLAMA_DEFAULTS.numPredict
     : parseInt(stored) || 0;
+  const numPredict = configuredPredict > 0 ? Math.max(configuredPredict, minPredict) : 0;
   try {
     const resolved = await resolveModel(url, configuredModel, signal);
     if (resolved.fellBack) {
@@ -355,6 +358,58 @@ Respond with ONLY valid JSON, no other text.`;
   return parseJsonResponse(raw);
 }
 
+// Analyse a chosen set of articles (a tag, or a hand-picked selection) as a
+// whole. Works from summaries and notes, not full text, so it fits a local
+// model; per-article text shrinks to fit the context window.
+const SET_PREDICT = 1800;
+
+async function generateSetAnalysis(articles, label, callbacks = {}) {
+  const hasNotes = articles.some(a => a.note);
+  const field = (s) => String(s || '').replace(/\s+/g, ' ').trim();
+  const cut = (s, n) => (s.length > n ? s.substring(0, n) + '…' : s);
+
+  const head = `I picked ${articles.length} saved articles (${label}) to read together. They are numbered and listed oldest first. Respond in JSON with exactly this format:
+{"overview": "3-4 sentences", "themes": [{"name": "theme", "description": "1 sentence", "items": [1, 3]}], "tensions": ["..."]${hasNotes ? ', "my_takes": "2-3 sentences"' : ''}, "puzzles": ["..."], "field_sites": ["..."], "questions": ["..."]}
+
+Rules:
+- overview: what this set adds up to — the bigger story, argument or development across the articles, not a list of summaries
+- themes: 2-4 threads across the set; items are article numbers
+- tensions: 1-3 places where articles contradict each other, or where claims and realities diverge
+${hasNotes ? '- my_takes: lines marked "My take" are my own notes. How do my takes relate across the set — consistent, shifting over time, in tension with what the articles report? Address me as "you"\n' : ''}- puzzles: 1-3 things that only become visible when these articles are read together, and that existing explanations don't account for
+- field_sites: 1-3 concrete sites, actors, communities, organisations or controversies that this set points to as worth studying; say who or where, and what one would observe or ask
+- questions: 1-2 research questions this set raises
+- Ground everything in the articles below; cite article numbers in brackets like [2] where useful. Any list may be empty rather than forced
+${promptProfile ? '- Judge puzzles, field sites and questions against my research profile below\n' : ''}
+Respond with ONLY valid JSON, no other text.${promptProfile ? `
+
+MY RESEARCH PROFILE:
+"""
+${promptProfile.slice(0, 2500)}
+"""` : ''}
+
+Articles:
+`;
+
+  // Share what's left of the context between the articles.
+  const budgetChars = textBudget(head.length, { minPredict: SET_PREDICT, max: 20000 }) * 4;
+  const perArticle = Math.max(160, Math.floor(budgetChars / articles.length) - 80);
+  const summaryMax = Math.max(100, Math.floor(perArticle * 0.6));
+  const noteMax = Math.max(60, Math.floor(perArticle * 0.4));
+
+  const lines = articles.map((a, i) => {
+    const date = a.created_at ? new Date(a.created_at).toISOString().slice(0, 10) : '';
+    const meta = [a.site_name, date].filter(Boolean).join(', ');
+    const tags = a.tags ? ` [${a.tags}]` : '';
+    const body = field(a.insight_summary || a.excerpt);
+    const summary = body ? `\n  ${a.insight_summary ? 'Summary' : 'Excerpt'}: ${cut(body, summaryMax)}` : '';
+    const note = a.note ? `\n  My take: ${cut(field(a.note), noteMax)}` : '';
+    return `[${i + 1}] "${field(a.title)}"${meta ? ` (${meta})` : ''}${tags}${summary}${note}`;
+  }).join('\n');
+
+  const raw = await generate(head + lines, { ...callbacks, minPredict: SET_PREDICT });
+  return parseJsonResponse(raw);
+}
+
 // Try to extract JSON from LLM response (handles markdown fences, extra text)
 function parseJsonResponse(raw) {
   let cleaned = raw.trim();
@@ -381,5 +436,6 @@ window.Ollama = {
   generateRangeVibe,
   generateResearchThemes,
   setResearchProfile,
+  generateSetAnalysis,
   DEFAULTS: OLLAMA_DEFAULTS
 };
