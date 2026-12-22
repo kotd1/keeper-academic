@@ -60,6 +60,7 @@ Pocket-replacement app for saving/reading web articles and academic papers. Runs
 - **PDF attachments**: `fetchPdfFile(attachmentKey)` downloads PDF binary from Zotero Web API. Only works for cloud-synced PDFs — local-only files return 404.
 - **Academic full-text retrieval** (`POST /api/articles/:id/fetch-fulltext`): Multi-strategy pipeline: Unpaywall OA locations → DOI direct resolution → Semantic Scholar → Zotero fulltext API → Zotero PDF attachment. Most publisher sites block server-side access (403, JS-rendered pages), so success rate for paywalled papers is low.
 - **Client-side PDF upload** (`POST /api/articles/:id/upload-pdf`): Accepts pre-extracted text from browser-side pdf.js. This is the reliable path for academic full-text — user downloads PDF manually and uploads it. Server-side `unpdf` does NOT work in Workers (pdf.js needs browser APIs).
+- **Send to Zotero (export)**: "Send to Zotero" in the selection bar, the tag filter bar and the Analyse window → `openZoteroExport()` in `app.js`. Always a NEW collection (name prefilled with the tag or "Keeper – YYYY-MM-DD", optional parent). The client drives `GET /api/zotero/export/preview` (counts, `checkWriteAccess()` via `/keys/current`: needs `write` and `notes`) → `POST …/collection` → `POST …/items` in chunks of 25 (`EXPORT_CHUNK`; ≤6 Zotero requests per chunk, under the Workers subrequest limit) → optional `POST …/set-note`. `src/zoteroexport.js` holds the logic: `mapArticleToItem()` (newspaperArticle or webpage, all Keeper tags unchanged, creators parsed from `author` or the stored Zotero creators), `buildItemNote()` (one child note: My take, Claude's angle, AI summary + key points, Response to my take, Research angle, Academic notes — empty parts skipped, all text escaped, `dir="rtl"` per Hebrew paragraph), `buildSetNote()`, and `runExportChunk()`. Duplicates: `articles.zotero_key` marks an item already in Zotero (imported or exported) → its collections get the new one, it is never re-created unless gone from Zotero; `articles.zotero_note_key` (migration 0008) → Keeper's own note is replaced, not appended, and notes written in Zotero are never touched. Keys are stored the moment Zotero returns them, so a failure later in a chunk loses nothing. A 403 on write → `{ code: 'zotero_write_forbidden', keysUrl }`. Cards show an "In Zotero" badge for web articles with a `zotero_key`
 - **PDF text cleanup**: `cleanPdfText()` in `app.js` does conservative line-by-line filtering of page numbers, running headers, DOI lines, and publisher boilerplate. Does NOT cut content by section headers — only removes clear artifacts.
 
 ## Key Conventions
@@ -126,7 +127,7 @@ Add a numbered file to `migrations/` and apply with
 ```bash
 npx wrangler d1 execute keeper-db --command "SQL_HERE" --remote
 ```
-Tables: `articles` (incl. `note`, `note_updated_at`, `claude_angle`, `claude_angle_updated_at`), `tags`, `article_tags`, `articles_fts` (FTS5: title, content, excerpt, author, site_name, note, claude_angle), `article_insights`, `settings`
+Tables: `articles` (incl. `note`, `note_updated_at`, `claude_angle`, `claude_angle_updated_at`, `zotero_key`, `zotero_note_key`), `tags`, `article_tags`, `articles_fts` (FTS5: title, content, excerpt, author, site_name, note, claude_angle), `article_insights`, `settings`
 
 ### API Pattern
 All API routes under `/api/*` require auth (`503` if `KEEPER_TOKEN` is unset). Routes follow REST conventions:
@@ -152,6 +153,10 @@ All API routes under `/api/*` require auth (`503` if `KEEPER_TOKEN` is unset). R
 - `GET /api/zotero/collections` - list Zotero collections
 - `POST /api/zotero/preview/{daterange,collection,search}` - preview items before import
 - `POST /api/zotero/import/{daterange,collection,search,selected}` - import items
+- `GET /api/zotero/export/preview?ids=|tag=` - Send to Zotero: `{ ids, count, inZotero, canWrite, writeProblem, keysUrl, savedAnalysis }`
+- `POST /api/zotero/export/collection` - `{ name, parent? }` → `{ key }` (always a new collection)
+- `POST /api/zotero/export/items` - `{ collection, ids (≤25), itemType }` → per-article `{ item: created|added|failed, note: created|updated|none|failed, error }`
+- `POST /api/zotero/export/set-note` - `{ collection, label, ids, tag?, analysisHtml? }` → standalone "Keeper analysis – <label> – <date>" note
 - `POST /api/import/pocket` - import a Pocket **HTML** export (`{ html }` in body)
 - `POST /api/import/pocket-csv` - import a Pocket **CSV** export (`{ csv }` in body)
 
@@ -218,3 +223,4 @@ and friends. The two files have no shared source — **change both or neither.**
 27. **Notes live in the FTS index** - migration 0005 recreated `articles_fts` with a `note` column and rebuilt it. Write notes only through `articleDb.updateNote()` (same remove → write → insert ordering as Gotcha 2). Existing installs must apply 0005 after pulling. A link saved again with a note appends it below the existing note rather than replacing it (`appendNote()` in `app.js`, `applyNote()` in `mobile.html`). On phones, Notes is the one view in the "Tags & more" drawer, since the bottom bar has no free slot
 28. **Frontend scripts share one global scope** - `tagtools.js`, `share.js`, `ollama.js` and `app.js` are plain `<script>`s, so two top-level `let`/`const` with the same name is a SyntaxError that stops the whole later file from running (the app loads but nothing works). `node --check` per file can't catch it. Prefix module-private names (`ollama.js` uses `promptProfile`, not `researchProfile`)
 29. **Claude's angle is in the FTS index too** - migration 0007 recreated `articles_fts` with `claude_angle` and rebuilt it, like 0005. Write it only through `articleDb.updateClaudeAngle()`. Existing installs must apply 0007 after pulling. Keep it out of `takePrompt()`, `getArticleSet()` and the Claude prompts — it is not the reader's take
+30. **New article text fields must reach the Zotero note** - whenever a text field is added to `articles` (or `article_insights`), add it to `buildItemNote()` in `src/zoteroexport.js` and to the columns `getExportArticles()` in `database.js` loads, with a test in `test/zoteroexport.test.mjs`. Send to Zotero promises "everything written about the article in Keeper"; a field left out silently goes missing from the user's Zotero notes

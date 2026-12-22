@@ -780,6 +780,19 @@ textarea {
   line-height: 1.5;
 }
 .article-card > .source-badge { margin-bottom: 6px; }
+.source-badge.source-inzotero { border-color: var(--hl-mark); color: var(--ink); }
+
+/* Send to Zotero */
+.zx-summary { margin: 0 0 12px; color: var(--ink-soft); }
+.zx-problem { margin: 0 0 12px; padding: 10px 12px; border-inline-start: 3px solid var(--danger); background: var(--surface); font-size: var(--fs-sm); }
+.zx-problem p { margin: 0; }
+.zx-check { display: flex; gap: 8px; align-items: center; margin: 4px 0 10px; font-size: var(--fs-sm); }
+.zx-hint { font-size: var(--fs-xs); color: var(--ink-faint); margin: 0; }
+.zx-table { width: 100%; border-collapse: collapse; font-size: var(--fs-sm); }
+.zx-table th, .zx-table td { text-align: start; padding: 6px 8px 6px 0; border-bottom: 1px solid var(--rule); vertical-align: top; }
+.zx-table th { font-weight: 600; color: var(--ink-soft); font-size: var(--fs-xs); }
+.zx-error { color: var(--danger); font-size: var(--fs-xs); margin-top: 2px; }
+#zxReport { max-height: 55vh; overflow: auto; }
 
 .reading-status-badge {
   font-size: var(--fs-xs);

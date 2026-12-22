@@ -30,6 +30,12 @@ searchable place.
 **Academic**
 - Import from Zotero by date range, collection or search, with a preview step
   and de-duplication
+- **Send to Zotero**: export a tag or a selection as a new Zotero collection —
+  every Keeper tag, plus one note per item with everything written about it in
+  Keeper (your take, Claude's angle, AI summary, research angle), and the set
+  analysis as a collection note. Items already in Zotero are added to the new
+  collection, not duplicated, and their Keeper note is replaced. Needs an API
+  key with write access
 - Academic metadata: DOI, authors, publication, item type, abstract
 - Reading status tracking — unread / reading / read / reviewed
 - Full-text retrieval for papers via Unpaywall, DOI resolution, Semantic

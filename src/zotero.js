@@ -32,12 +32,46 @@ function assertUserId(id) {
   return id;
 }
 
+// A write the key may not make (read-only key, or no notes access). The
+// route turns it into a 403 with a pointer to the key settings.
+export class ZoteroWriteForbiddenError extends Error {}
+
 export function createZoteroClient(apiKey, rawUserId) {
   const userId = assertUserId(String(rawUserId));
   const headers = {
     'Zotero-API-Key': apiKey,
     'Accept': 'application/json'
   };
+
+  // POST a JSON array of up to 50 objects (items or collections). Zotero
+  // answers per index: { successful: { "0": {key, version, data} },
+  // failed: { "1": {code, message} } }. A write token makes a retried
+  // request a no-op rather than a duplicate.
+  async function writeObjects(path, objects) {
+    if (objects.length > 50) throw new RangeError('At most 50 objects per Zotero write');
+    const res = await fetch(`${ZOTERO_API_BASE}/users/${userId}${path}`, {
+      method: 'POST',
+      headers: {
+        ...headers,
+        'Content-Type': 'application/json',
+        'Zotero-Write-Token': crypto.randomUUID().replace(/-/g, '')
+      },
+      body: JSON.stringify(objects)
+    });
+    if (res.status === 403) {
+      throw new ZoteroWriteForbiddenError('This Zotero API key cannot write to your library');
+    }
+    if (!res.ok) {
+      const text = await res.text();
+      throw new Error(`Zotero API error ${res.status}: ${text}`);
+    }
+    const body = await res.json();
+    return {
+      successful: body.successful || {},
+      unchanged: body.unchanged || {},
+      failed: body.failed || {}
+    };
+  }
 
   // Generic paginated fetch — Zotero returns max 100 items per request
   async function fetchPaginated(path, params = {}) {
@@ -76,6 +110,48 @@ export function createZoteroClient(apiKey, rawUserId) {
   }
 
   return {
+    // What this key may do. Write access needs both library write and notes
+    // (Keeper's export creates child notes).
+    async checkWriteAccess() {
+      const res = await fetch(`${ZOTERO_API_BASE}/keys/current`, { headers });
+      if (!res.ok) {
+        const text = await res.text();
+        throw new Error(`Zotero API error ${res.status}: ${text}`);
+      }
+      const data = await res.json();
+      const user = (data.access && data.access.user) || {};
+      return {
+        write: !!user.write,
+        notes: !!user.notes,
+        keyUserId: data.userID != null ? String(data.userID) : null
+      };
+    },
+
+    // Create one collection; returns its key.
+    async createCollection(name, parentCollection = null) {
+      const object = { name: String(name).slice(0, 255) };
+      if (parentCollection) object.parentCollection = assertItemKey(parentCollection, 'collection key');
+      const result = await writeObjects('/collections', [object]);
+      const created = result.successful['0'];
+      if (!created) {
+        const failure = result.failed['0'];
+        throw new Error(`Zotero refused the collection: ${failure ? failure.message : 'unknown reason'}`);
+      }
+      return created.key;
+    },
+
+    // Create items or notes (up to 50 per call). New objects have no key.
+    async createItems(objects) {
+      return writeObjects('/items', objects);
+    },
+
+    // Partial update of existing items or notes (up to 50 per call): each
+    // object carries key and version, and only the fields it names change.
+    async updateItems(objects) {
+      for (const o of objects) assertItemKey(o.key);
+      return writeObjects('/items', objects);
+    },
+
     // Test connection — fetch user info
     async testConnection() {
       const res = await fetch(`${ZOTERO_API_BASE}/users/${userId}/collections?limit=1`, { headers });

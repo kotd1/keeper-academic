@@ -130,6 +130,7 @@
         <span id="selectionCount" role="status" aria-live="polite"></span>
         <button type="button" class="link-btn" id="selectionClearBtn">Clear</button>
         <button type="button" class="btn btn-secondary btn-small" id="selectionDoneBtn">Done</button>
+        <button type="button" class="btn btn-secondary btn-small" id="selectionZoteroBtn">Send to Zotero</button>
         <button type="button" class="btn btn-primary btn-small" id="selectionAnalyseBtn">Analyse</button>
       </div>
     </main>
@@ -375,8 +376,45 @@
         <span id="setClaudeActions" class="set-claude-actions" hidden>
           <button type="button" id="setClaudeBtn" class="btn btn-secondary" title="Copy a prompt with the full texts, to paste into Claude">Copy for Claude</button>
           <button type="button" id="setClaudeFileBtn" class="btn btn-secondary" title="Save the same prompt as a .md file, to attach in Claude">Download as file</button>
+          <button type="button" id="setZoteroBtn" class="btn btn-secondary" title="Export these articles into a new Zotero collection">Send to Zotero</button>
         </span>
         <button type="button" id="setSaveBtn" class="btn btn-primary" hidden>Save to library</button>
+      </div>
+    </div>
+  </div>
+
+  <div id="zoteroExportModal" class="modal hidden" role="dialog" aria-labelledby="zxTitle">
+    <div class="modal-content">
+      <h2 id="zxTitle">Send to Zotero</h2>
+      <div id="zxForm">
+        <p id="zxSummary" class="zx-summary">Checking…</p>
+        <div id="zxKeyProblem" class="zx-problem" hidden></div>
+        <div class="form-group-modal">
+          <label for="zxName">New collection</label>
+          <input type="text" id="zxName" dir="auto" maxlength="255" />
+        </div>
+        <div class="form-group-modal">
+          <label for="zxParent">Inside (optional)</label>
+          <select id="zxParent"><option value="">— Top level —</option></select>
+        </div>
+        <div class="form-group-modal">
+          <label for="zxItemType">Item type</label>
+          <select id="zxItemType">
+            <option value="newspaperArticle">Newspaper article</option>
+            <option value="webpage">Web page</option>
+          </select>
+        </div>
+        <label id="zxSetNoteRow" class="zx-check" hidden><input type="checkbox" id="zxSetNote" checked> <span id="zxSetNoteLabel">Add the set analysis as a note</span></label>
+        <p class="zx-hint">Each item gets your tags and one Keeper note with everything written about it here (your take, Claude's angle, AI summary, research angle). Articles already in Zotero are added to the new collection, and their Keeper note is replaced.</p>
+      </div>
+      <div id="zxProgress" hidden>
+        <div class="batch-progress-bar"><div id="zxBar" class="batch-progress-fill" style="width:0%"></div></div>
+        <p id="zxStatus" class="zx-summary" role="status" aria-live="polite"></p>
+      </div>
+      <div id="zxReport" hidden></div>
+      <div class="modal-actions">
+        <button type="button" id="zxCloseBtn" class="btn btn-secondary">Cancel</button>
+        <button type="button" id="zxSendBtn" class="btn btn-primary" disabled>Send</button>
       </div>
     </div>
   </div>

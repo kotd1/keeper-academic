@@ -338,7 +338,9 @@ and where available their full text.
 
 1. Create an API key at <https://www.zotero.org/settings/keys> — "Create new
    private key", allow read access to your library. Copy the key and note your
-   **userID**, shown on the same page.
+   **userID**, shown on the same page. To use **Send to Zotero** as well, also
+   tick **Allow write access** and **Allow notes access**; a read-only key
+   imports fine but cannot export.
 2. In Keeper, open **Zotero Settings**, paste both values, and click **Test
    connection**.
 

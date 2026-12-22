@@ -399,7 +399,7 @@ export const SET_MAX_ARTICLES = 100;
 // The local model never gets these (it works from summaries).
 export async function getArticleSet(db, { ids, tag, full = false } = {}) {
   const select = `SELECT a.id, a.title, a.url, a.excerpt, a.site_name, a.created_at,
-           a.source, a.author, a.item_type, a.note,${full ? ' a.content, a.abstract,' : ''}
+           a.source, a.author, a.item_type, a.note, a.zotero_key,${full ? ' a.content, a.abstract,' : ''}
            ai.summary as insight_summary,
            GROUP_CONCAT(t.name) as tags
     FROM articles a
@@ -424,6 +424,41 @@ export async function getArticleSet(db, { ids, tag, full = false } = {}) {
     return result.results;
   }
   return [];
+}
+
+// Rows for Send to Zotero: every text written about each article (see
+// buildItemNote in zoteroexport.js — keep the two in step), insights columns
+// prefixed ai_. Oldest first, like the set. Vibe entries are never exported.
+export async function getExportArticles(db, ids) {
+  const list = (ids || []).filter(n => Number.isInteger(n) && n > 0).slice(0, SET_MAX_ARTICLES);
+  if (!list.length) return [];
+  const result = await db.prepare(
+    `SELECT a.id, a.title, a.url, a.excerpt, a.abstract, a.author, a.authors, a.site_name,
+            a.publication, a.created_at, a.source, a.item_type, a.doi,
+            a.note, a.note_updated_at, a.claude_angle, a.claude_angle_updated_at,
+            a.zotero_key, a.zotero_note_key,
+            ai.summary AS ai_summary, ai.key_points AS ai_key_points, ai.model_used AS ai_model_used,
+            ai.methodology AS ai_methodology, ai.limitations AS ai_limitations,
+            ai.take_response AS ai_take_response, ai.research_angle AS ai_research_angle,
+            (SELECT GROUP_CONCAT(t.name) FROM article_tags at JOIN tags t ON t.id = at.tag_id
+              WHERE at.article_id = a.id) AS tags
+       FROM articles a
+       LEFT JOIN article_insights ai ON ai.article_id = a.id
+      WHERE a.id IN (${list.map(() => '?').join(', ')}) AND (a.source IS NULL OR a.source != 'vibe')
+      ORDER BY a.created_at ASC`
+  ).bind(...list).all();
+  return result.results;
+}
+
+// The newest saved set analysis for a tag (a vibe entry titled "Analysis: …").
+export async function getSavedSetAnalysis(db, tag) {
+  if (!tag) return null;
+  return await db.prepare(
+    `SELECT a.id, a.title, a.content, a.created_at FROM articles a
+       JOIN article_tags at ON at.article_id = a.id JOIN tags t ON t.id = at.tag_id
+      WHERE t.name = ? AND a.source = 'vibe' AND a.title LIKE 'Analysis:%'
+      ORDER BY a.created_at DESC LIMIT 1`
+  ).bind(tag).first();
 }
 
 export function createTagDb(db) {

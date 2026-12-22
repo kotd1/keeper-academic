@@ -243,6 +243,14 @@ function initEventListeners() {
   document.getElementById('claudeCancelBtn').addEventListener('click', renderClaudeAngle);
   document.getElementById('setClaudeBtn').addEventListener('click', () => sendSetToClaude('copy'));
   document.getElementById('setClaudeFileBtn').addEventListener('click', () => sendSetToClaude('file'));
+  document.getElementById('setZoteroBtn').addEventListener('click', () => {
+    if (claudeSet) openZoteroExport({ ids: claudeSet.ids, tag: claudeSet.tag, label: claudeSet.label });
+  });
+  document.getElementById('selectionZoteroBtn').addEventListener('click', () => {
+    if (selectedIds.size) openZoteroExport({ ids: [...selectedIds], label: `${selectedIds.size} selected articles` });
+  });
+  document.getElementById('zxSendBtn').addEventListener('click', runZoteroExport);
+  document.getElementById('zxCloseBtn').addEventListener('click', closeZoteroExport);
   const onCtrlEnter = (el, fn) => el.addEventListener('keydown', (e) => {
     if (e.key === 'Enter' && (e.ctrlKey || e.metaKey)) { e.preventDefault(); fn(); }
   });
@@ -501,7 +509,8 @@ function renderActiveFilter() {
   }
   bar.innerHTML = `<span>Tagged</span><span class="tag"><span>${escapeHtml(currentTag)}</span></span>
     <button class="link-btn" type="button" onclick="filterByTag('${escapeJsAttr(currentTag)}')">Show all</button>
-    <button class="btn btn-secondary btn-small analyse-tag-btn" type="button" onclick="analyseSet({ tag: '${escapeJsAttr(currentTag)}', label: 'tag “' + '${escapeJsAttr(currentTag)}' + '”' })">Analyse this tag</button>`;
+    <button class="btn btn-secondary btn-small analyse-tag-btn" type="button" onclick="analyseSet({ tag: '${escapeJsAttr(currentTag)}', label: 'tag “' + '${escapeJsAttr(currentTag)}' + '”' })">Analyse this tag</button>
+    <button class="btn btn-secondary btn-small" type="button" onclick="openZoteroExport({ tag: '${escapeJsAttr(currentTag)}', label: 'tag “' + '${escapeJsAttr(currentTag)}' + '”' })">Send to Zotero</button>`;
   bar.hidden = false;
 }
 
@@ -568,6 +577,8 @@ function renderArticles(articles) {
       ? '<span class="source-badge source-zotero">Zotero</span>'
       : article.source === 'vibe'
       ? '<span class="source-badge source-vibe">Vibe</span>'
+      : article.zotero_key
+      ? '<span class="source-badge source-inzotero" title="Sent to Zotero">In Zotero</span>'
       : '';
     const statusBadge = article.reading_status && article.reading_status !== 'unread'
       ? `<span class="reading-status-badge status-${escapeHtml(article.reading_status)}">${escapeHtml(article.reading_status)}</span>`
@@ -2069,6 +2080,7 @@ function renderSelection() {
     ? `${n} selected`
     : 'Tap articles to select them';
   document.getElementById('selectionAnalyseBtn').disabled = n < 2;
+  document.getElementById('selectionZoteroBtn').disabled = n < 1;
   document.getElementById('selectionClearBtn').hidden = n === 0;
   document.querySelectorAll('.article-card').forEach(card => {
     const on = selectedIds.has(parseInt(card.dataset.id));
@@ -2245,6 +2257,210 @@ async function saveSetAnalysis() {
   } finally {
     btn.disabled = false;
   }
+}
+
+// --- Send to Zotero ---
+//
+// A tag or a selection becomes a NEW Zotero collection (optionally inside an
+// existing one). The server does the Zotero calls (src/zoteroexport.js); this
+// drives them in chunks for progress and reports per item.
+
+const ZOTERO_EXPORT_CHUNK = 25; // = EXPORT_CHUNK in src/zoteroexport.js
+let zx = null; // { ids, tag, label, preview, running, cancelled }
+
+function localDate() {
+  const d = new Date();
+  return `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}-${String(d.getDate()).padStart(2, '0')}`;
+}
+
+// The analysis in the Analyse window, if it is for this set.
+function currentAnalysisFor(set) {
+  return lastSetAnalysis && lastSetAnalysis.label === set.label ? lastSetAnalysis : null;
+}
+
+function zxKeyProblemHtml(preview) {
+  const link = `<a href="${escapeHtml(preview.keysUrl || 'https://www.zotero.org/settings/keys')}" target="_blank" rel="noopener noreferrer">zotero.org/settings/keys</a>`;
+  const why = preview.writeProblem === 'no-notes'
+    ? 'Your Zotero API key can write items but not notes.'
+    : preview.writeProblem === 'unreachable'
+    ? "Couldn't check your Zotero API key (Zotero did not answer)."
+    : 'Your Zotero API key is read-only.';
+  return `<p><strong>${why}</strong> Sending needs a key with <em>Allow write access</em> and <em>Allow notes access</em>. Edit your key (or make a new one) at ${link}, then save it in Zotero settings.</p>`;
+}
+
+async function openZoteroExport({ ids, tag, label }) {
+  zx = { ids: ids || null, tag: tag || null, label, preview: null, running: false, cancelled: false };
+  const modal = document.getElementById('zoteroExportModal');
+  document.getElementById('zxTitle').textContent = `Send ${label} to Zotero`;
+  document.getElementById('zxForm').hidden = false;
+  document.getElementById('zxProgress').hidden = true;
+  document.getElementById('zxReport').hidden = true;
+  document.getElementById('zxKeyProblem').hidden = true;
+  document.getElementById('zxSetNoteRow').hidden = true;
+  document.getElementById('zxSummary').textContent = 'Checking your Zotero key…';
+  document.getElementById('zxName').value = tag || `Keeper – ${localDate()}`;
+  document.getElementById('zxItemType').value = localStorage.getItem('keeper_zotero_item_type') || 'newspaperArticle';
+  const send = document.getElementById('zxSendBtn');
+  send.disabled = true; send.hidden = false; send.textContent = 'Send';
+  document.getElementById('zxCloseBtn').textContent = 'Cancel';
+  modal.classList.remove('hidden');
+
+  try {
+    const query = ids ? `ids=${ids.join(',')}` : `tag=${encodeURIComponent(tag)}`;
+    const res = await authFetch(`/api/zotero/export/preview?${query}`);
+    const body = await res.json().catch(() => ({}));
+    if (!res.ok) {
+      document.getElementById('zxSummary').innerHTML = body.error === 'Zotero not configured'
+        ? 'Zotero isn\'t set up yet. <button type="button" class="link-btn" onclick="closeZoteroExport(); openZoteroModal()">Open Zotero settings</button>'
+        : `Couldn't prepare the export: ${escapeHtml(body.error || `server answered ${res.status}`)}`;
+      return;
+    }
+    zx.preview = body;
+    const n = body.count, inZ = body.inZotero;
+    document.getElementById('zxSummary').textContent = n
+      ? `${n} article${n === 1 ? '' : 's'} will be sent${inZ ? ` · ${inZ} already in Zotero (added to the new collection, not duplicated)` : ''}.`
+      : 'Nothing to send (saved analyses are not exported).';
+    if (!body.canWrite) {
+      const box = document.getElementById('zxKeyProblem');
+      box.innerHTML = zxKeyProblemHtml(body);
+      box.hidden = false;
+    }
+    const current = currentAnalysisFor(zx);
+    if (current || body.savedAnalysis) {
+      document.getElementById('zxSetNoteLabel').textContent = current
+        ? 'Add the analysis from the Analyse window as a collection note'
+        : `Add the saved analysis (${body.savedAnalysis.title}) as a collection note`;
+      document.getElementById('zxSetNoteRow').hidden = false;
+    }
+    send.disabled = !(n && body.canWrite);
+  } catch (error) {
+    document.getElementById('zxSummary').textContent = `Couldn't prepare the export: ${error.message}`;
+  }
+
+  // Parent collections (optional); failure just leaves "Top level".
+  try {
+    const res = await authFetch('/api/zotero/collections');
+    if (res.ok) {
+      const collections = (await res.json()).sort((a, b) => a.name.localeCompare(b.name));
+      document.getElementById('zxParent').innerHTML = '<option value="">— Top level —</option>' +
+        collections.map(c => `<option value="${escapeHtml(c.key)}">${escapeHtml(c.name)}</option>`).join('');
+    }
+  } catch { /* optional */ }
+}
+
+function closeZoteroExport() {
+  if (zx && zx.running) {
+    if (!confirm('Stop sending? Items already sent stay in Zotero.')) return;
+    zx.cancelled = true;
+  }
+  document.getElementById('zoteroExportModal').classList.add('hidden');
+}
+
+async function zxPost(path, payload) {
+  const res = await authFetch(path, {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify(payload)
+  });
+  const body = await res.json().catch(() => ({}));
+  if (!res.ok) {
+    const error = new Error(body.error || `server answered ${res.status}`);
+    error.code = body.code;
+    throw error;
+  }
+  return body;
+}
+
+async function runZoteroExport() {
+  if (!zx || !zx.preview || zx.running) return;
+  const name = document.getElementById('zxName').value.trim();
+  if (!name) { document.getElementById('zxName').focus(); return; }
+  const parent = document.getElementById('zxParent').value || null;
+  const itemType = document.getElementById('zxItemType').value;
+  localStorage.setItem('keeper_zotero_item_type', itemType);
+  const wantSetNote = !document.getElementById('zxSetNoteRow').hidden && document.getElementById('zxSetNote').checked;
+  const ids = zx.preview.ids;
+
+  zx.running = true;
+  document.getElementById('zxForm').hidden = true;
+  document.getElementById('zxProgress').hidden = false;
+  document.getElementById('zxSendBtn').hidden = true;
+  document.getElementById('zxCloseBtn').textContent = 'Stop';
+  const status = document.getElementById('zxStatus');
+  const bar = document.getElementById('zxBar');
+  const results = [];
+  let collection = null, fatal = null, setNote = null;
+
+  try {
+    status.textContent = 'Creating the collection…';
+    collection = (await zxPost('/api/zotero/export/collection', { name, parent })).key;
+
+    for (let i = 0; i < ids.length && !zx.cancelled; i += ZOTERO_EXPORT_CHUNK) {
+      const chunk = ids.slice(i, i + ZOTERO_EXPORT_CHUNK);
+      status.textContent = `Sending ${Math.min(i + chunk.length, ids.length)} of ${ids.length}…`;
+      try {
+        const body = await zxPost('/api/zotero/export/items', { collection, ids: chunk, itemType });
+        results.push(...body.results);
+      } catch (error) {
+        if (error.code === 'zotero_write_forbidden') throw error;
+        // Keys of items created before the failure are already saved, so
+        // sending again adds them rather than duplicating them.
+        chunk.forEach(id => results.push({ id, title: null, item: 'failed', note: null, error: `${error.message} — some may have been created; send again to finish` }));
+      }
+      bar.style.width = `${Math.round(100 * Math.min(i + chunk.length, ids.length) / ids.length)}%`;
+    }
+
+    if (wantSetNote && !zx.cancelled) {
+      status.textContent = 'Adding the analysis note…';
+      const current = currentAnalysisFor(zx);
+      try {
+        await zxPost('/api/zotero/export/set-note', {
+          collection, label: zx.label, ids, tag: zx.tag,
+          analysisHtml: current ? setAnalysisHtml(current.data, current.articles) : ''
+        });
+        setNote = 'added';
+      } catch (error) {
+        setNote = `failed: ${error.message}`;
+      }
+    }
+  } catch (error) {
+    fatal = error;
+  } finally {
+    zx.running = false;
+  }
+
+  renderZoteroReport({ name, collection, results, fatal, setNote, cancelled: zx.cancelled });
+  loadArticles();
+}
+
+function renderZoteroReport({ name, collection, results, fatal, setNote, cancelled }) {
+  document.getElementById('zxProgress').hidden = true;
+  const report = document.getElementById('zxReport');
+  report.hidden = false;
+  document.getElementById('zxCloseBtn').textContent = 'Done';
+  const label = { created: 'Created', added: 'Added to collection', failed: 'Failed' };
+  const noteLabel = { created: 'Note added', updated: 'Note updated', none: 'Nothing to note', failed: 'Note failed' };
+  const count = (pred) => results.filter(pred).length;
+  let html = '';
+  if (fatal) {
+    html += fatal.code === 'zotero_write_forbidden'
+      ? `<div class="zx-problem">${zxKeyProblemHtml({ writeProblem: 'read-only', keysUrl: 'https://www.zotero.org/settings/keys' })}</div>`
+      : `<p class="set-error">Stopped: ${escapeHtml(fatal.message)}</p>`;
+  }
+  if (collection) {
+    html += `<p class="zx-summary">Collection <strong>${escapeHtml(name)}</strong>: ${count(r => r.item === 'created')} created · ${count(r => r.item === 'added')} added · ${count(r => r.note === 'updated')} notes updated · ${count(r => r.item === 'failed' || r.note === 'failed')} failed${cancelled ? ' · stopped early' : ''}.${setNote ? ` Analysis note: ${escapeHtml(setNote)}.` : ''}</p>`;
+  }
+  if (results.length) {
+    html += `<table class="zx-table"><thead><tr><th>Article</th><th>Item</th><th>Keeper note</th></tr></thead><tbody>${results.map(r => {
+      const title = r.title || (allArticlesById(r.id) || {}).title || `#${r.id}`;
+      return `<tr class="${r.error ? 'zx-failed' : ''}"><td dir="${textDir(title)}">${escapeHtml(title)}${r.error ? `<div class="zx-error">${escapeHtml(r.error)}</div>` : ''}</td><td>${label[r.item] || '—'}</td><td>${noteLabel[r.note] || '—'}</td></tr>`;
+    }).join('')}</tbody></table>`;
+  }
+  report.innerHTML = html;
+}
+
+function allArticlesById(id) {
+  return allArticles.find(a => a.id === id) || null;
 }
 
 // --- Range Vibe ---

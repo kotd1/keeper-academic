@@ -3,9 +3,10 @@
 
 import { Hono } from 'hono';
 import { cors } from 'hono/cors';
-import { createArticleDb, createTagDb, createInsightsDb, createSettingsDb, NOTE_MAX_LENGTH, CLAUDE_ANGLE_MAX_LENGTH, PROFILE_KEY, PROFILE_MAX_LENGTH, getArticleSet, SET_MAX_ARTICLES } from './database.js';
+import { createArticleDb, createTagDb, createInsightsDb, createSettingsDb, NOTE_MAX_LENGTH, CLAUDE_ANGLE_MAX_LENGTH, PROFILE_KEY, PROFILE_MAX_LENGTH, getArticleSet, SET_MAX_ARTICLES, getExportArticles, getSavedSetAnalysis } from './database.js';
 import { fetchArticle } from './fetcher.js';
-import { createZoteroClient, mapZoteroItem } from './zotero.js';
+import { createZoteroClient, mapZoteroItem, ZoteroWriteForbiddenError } from './zotero.js';
+import { runExportChunk, buildSetNote, EXPORT_CHUNK, EXPORT_ITEM_TYPES, DEFAULT_ITEM_TYPE, NOTE_TAG } from './zoteroexport.js';
 import { isPublicHttpUrl, safeFetch } from './urlguard.js';
 import { textToHtml } from './html.js';
 
@@ -914,6 +915,138 @@ app.get('/api/zotero/collections', async (c) => {
     return json(collections);
   } catch (error) {
     return zoteroError(error);
+  }
+});
+
+// --- Send to Zotero ---
+//
+// The client drives the export: preview → create collection → items in
+// chunks of EXPORT_CHUNK (progress, and each request stays well under the
+// Workers subrequest limit) → optional set-level note. See zoteroexport.js.
+
+const ZOTERO_KEYS_URL = 'https://www.zotero.org/settings/keys';
+const ZOTERO_KEY_RE = /^[A-Z0-9]{8}$/;
+
+function parseIdList(value, max) {
+  const ids = [...new Set(String(value || '').split(',').map(s => parseInt(s, 10)).filter(n => Number.isInteger(n) && n > 0))];
+  return ids.length && ids.length <= max ? ids : null;
+}
+
+function writeForbidden() {
+  return json({
+    error: 'Your Zotero API key is read-only. Create or edit a key with "Allow write access" (and notes access) at zotero.org/settings/keys, then save it in Zotero settings.',
+    code: 'zotero_write_forbidden',
+    keysUrl: ZOTERO_KEYS_URL
+  }, 403);
+}
+
+function exportError(error) {
+  if (error instanceof ZoteroWriteForbiddenError) return writeForbidden();
+  return zoteroError(error);
+}
+
+// What would be sent, and whether the key can write.
+app.get('/api/zotero/export/preview', async (c) => {
+  try {
+    const { settingsDb } = getDb(c);
+    const url = new URL(c.req.url);
+    const tag = (url.searchParams.get('tag') || '').trim();
+    const ids = url.searchParams.get('ids') ? parseIdList(url.searchParams.get('ids'), SET_MAX_ARTICLES) : null;
+    if (!ids && !tag) return json({ error: 'ids or tag required' }, 400);
+    const articles = (await getArticleSet(c.env.DB, ids ? { ids } : { tag })).filter(a => a.source !== 'vibe');
+
+    const client = await getZoteroClient(settingsDb);
+    let canWrite = false, writeProblem = null;
+    try {
+      const access = await client.checkWriteAccess();
+      canWrite = access.write && access.notes;
+      if (!access.write) writeProblem = 'read-only';
+      else if (!access.notes) writeProblem = 'no-notes';
+    } catch (error) {
+      writeProblem = 'unreachable';
+      console.error('zotero key check:', error.message);
+    }
+    const saved = tag ? await getSavedSetAnalysis(c.env.DB, tag) : null;
+    return json({
+      ids: articles.map(a => a.id),
+      count: articles.length,
+      inZotero: articles.filter(a => ZOTERO_KEY_RE.test(a.zotero_key || '')).length,
+      canWrite,
+      writeProblem,
+      keysUrl: ZOTERO_KEYS_URL,
+      savedAnalysis: saved ? { id: saved.id, title: saved.title } : null
+    });
+  } catch (error) {
+    return exportError(error);
+  }
+});
+
+// Always a new collection, optionally inside an existing one.
+app.post('/api/zotero/export/collection', async (c) => {
+  try {
+    const { settingsDb } = getDb(c);
+    const body = await c.req.json().catch(() => ({}));
+    const name = typeof body.name === 'string' ? body.name.trim() : '';
+    if (!name || name.length > 255) return json({ error: 'A collection name (up to 255 characters) is required' }, 400);
+    if (body.parent && !ZOTERO_KEY_RE.test(body.parent)) return json({ error: 'Invalid parent collection' }, 400);
+    const client = await getZoteroClient(settingsDb);
+    const key = await client.createCollection(name, body.parent || null);
+    return json({ key, name });
+  } catch (error) {
+    return exportError(error);
+  }
+});
+
+// One chunk of articles into the collection. Keys are stored as items are
+// created, so a failure part-way loses nothing already made.
+app.post('/api/zotero/export/items', async (c) => {
+  try {
+    const { settingsDb } = getDb(c);
+    const body = await c.req.json().catch(() => ({}));
+    if (!ZOTERO_KEY_RE.test(body.collection || '')) return json({ error: 'Invalid collection' }, 400);
+    const ids = Array.isArray(body.ids) ? parseIdList(body.ids.join(','), EXPORT_CHUNK) : null;
+    if (!ids) return json({ error: `ids must be 1–${EXPORT_CHUNK} article ids` }, 400);
+    const itemType = EXPORT_ITEM_TYPES.includes(body.itemType) ? body.itemType : DEFAULT_ITEM_TYPE;
+
+    const client = await getZoteroClient(settingsDb);
+    const articles = await getExportArticles(c.env.DB, ids);
+    const store = {
+      setItemKey: (id, key) => c.env.DB.prepare('UPDATE articles SET zotero_key = ?, zotero_note_key = NULL WHERE id = ?').bind(key, id).run(),
+      setNoteKey: (id, key) => c.env.DB.prepare('UPDATE articles SET zotero_note_key = ? WHERE id = ?').bind(key, id).run()
+    };
+    const results = await runExportChunk({ articles, client, collectionKey: body.collection, itemType, store });
+    return json({ results });
+  } catch (error) {
+    return exportError(error);
+  }
+});
+
+// A standalone note in the collection with the set analysis: the one shown
+// in the Analyse window (analysisHtml), else the newest saved one for the tag.
+app.post('/api/zotero/export/set-note', async (c) => {
+  try {
+    const { settingsDb } = getDb(c);
+    const body = await c.req.json().catch(() => ({}));
+    if (!ZOTERO_KEY_RE.test(body.collection || '')) return json({ error: 'Invalid collection' }, 400);
+    const label = String(body.label || 'set').slice(0, 200);
+    const ids = Array.isArray(body.ids) ? parseIdList(body.ids.join(','), SET_MAX_ARTICLES) : null;
+    if (!ids) return json({ error: 'ids required' }, 400);
+    let analysisHtml = typeof body.analysisHtml === 'string' ? body.analysisHtml.slice(0, 200000) : '';
+    if (!analysisHtml && body.tag) {
+      const saved = await getSavedSetAnalysis(c.env.DB, String(body.tag));
+      analysisHtml = saved ? saved.content || '' : '';
+    }
+    if (!analysisHtml) return json({ error: 'No analysis for this set' }, 404);
+
+    const articles = await getExportArticles(c.env.DB, ids);
+    const note = buildSetNote({ label, date: new Date().toISOString().slice(0, 10), analysisHtml, articles });
+    const client = await getZoteroClient(settingsDb);
+    const res = await client.createItems([{ itemType: 'note', note, collections: [body.collection], tags: [{ tag: NOTE_TAG }] }]);
+    const created = res.successful['0'];
+    if (!created) return json({ error: `Zotero refused the note: ${res.failed['0'] ? res.failed['0'].message : 'unknown reason'}` }, 502);
+    return json({ key: created.key });
+  } catch (error) {
+    return exportError(error);
   }
 });
 
