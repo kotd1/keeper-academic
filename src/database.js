@@ -2,6 +2,8 @@
 // All operations are async (unlike the better-sqlite3 original)
 // FTS sync is manual since D1 doesn't support triggers
 
+import { hasFullText, hasTextToAnalyse, isPlaceholderExcerpt, pastedTextToHtml, plainText, countWords } from './textstate.js';
+
 // Columns returned by list/search. Deliberately excludes `content` (the full
 // article body, often tens of KB) and `authors` (a JSON creators blob the UI
 // never reads) — the list endpoints were shipping the entire library's body
@@ -14,6 +16,10 @@ const LIST_COLUMNS = [
   'a.item_type', 'a.publication', 'a.abstract', 'a.reading_status',
   'a.reading_status_updated_at', 'a.note', 'a.note_updated_at'
 ].join(', ');
+
+// Text pasted into an article whose site blocked the fetch. Generous: a long
+// feature runs to 100k characters; this only stops a runaway paste.
+export const PASTED_TEXT_MAX_LENGTH = 500000;
 
 // Notes are a few sentences of your own; cap them so a pasted article body
 // can't end up stored (and sent to the model) as a "note".
@@ -87,8 +93,8 @@ export function createArticleDb(db) {
       const result = await db.prepare(
         `INSERT INTO articles (url, title, content, excerpt, author, site_name, word_count, reading_time,
          source, zotero_key, doi, authors, item_type, publication, abstract, reading_status,
-         note, note_updated_at, created_at, updated_at)
-         VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`
+         note, note_updated_at, text_source, created_at, updated_at)
+         VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`
       ).bind(
         article.url,
         article.title,
@@ -110,6 +116,7 @@ export function createArticleDb(db) {
         article.readingStatus || 'unread',
         note,
         note ? now : null,
+        hasFullText(article) ? (article.textSource || 'extracted') : null,
         now,
         now
       ).run();
@@ -258,12 +265,35 @@ export function createArticleDb(db) {
     // Replace an article's body (academic full-text fetch, PDF upload).
     // Keeps the remove -> write -> insert ordering that FTS5 external-content
     // tables require; this used to be duplicated as raw SQL in two routes.
-    async updateContent(id, { content, wordCount, readingTime }) {
+    // textSource: 'extracted' (fetched, Zotero, uploaded PDF) or 'pasted'.
+    async updateContent(id, { content, wordCount, readingTime, textSource = 'extracted', excerpt }) {
       await removeFts(db, id);
-      await db.prepare(
-        'UPDATE articles SET content = ?, word_count = ?, reading_time = ?, updated_at = ? WHERE id = ?'
-      ).bind(content, wordCount, readingTime, Date.now(), id).run();
+      if (excerpt !== undefined) {
+        await db.prepare(
+          'UPDATE articles SET content = ?, word_count = ?, reading_time = ?, text_source = ?, excerpt = ?, updated_at = ? WHERE id = ?'
+        ).bind(content, wordCount, readingTime, textSource, excerpt, Date.now(), id).run();
+      } else {
+        await db.prepare(
+          'UPDATE articles SET content = ?, word_count = ?, reading_time = ?, text_source = ?, updated_at = ? WHERE id = ?'
+        ).bind(content, wordCount, readingTime, textSource, Date.now(), id).run();
+      }
       await insertFts(db, id);
+    },
+
+    // The reader pasted the article's text (the site blocked the fetch).
+    // Plain text → escaped paragraphs; word count and reading time follow,
+    // and a stand-in excerpt ("content unavailable (blocked by site)") is
+    // replaced by the opening of the text. Same FTS ordering as updateContent.
+    async savePastedText(id, text, currentExcerpt) {
+      const content = pastedTextToHtml(text);
+      const words = plainText(content);
+      const wordCount = countWords(words);
+      const readingTime = Math.max(1, Math.ceil(wordCount / 200));
+      const excerpt = !currentExcerpt || isPlaceholderExcerpt(currentExcerpt)
+        ? (words.length > 300 ? words.slice(0, 297).replace(/\s+\S*$/, '') + '…' : words)
+        : undefined;
+      await this.updateContent(id, { content, wordCount, readingTime, textSource: 'pasted', excerpt });
+      return { wordCount, readingTime };
     },
 
     // Set or clear your take on an article. The note is indexed for search,
@@ -399,7 +429,7 @@ export const SET_MAX_ARTICLES = 100;
 // The local model never gets these (it works from summaries).
 export async function getArticleSet(db, { ids, tag, full = false } = {}) {
   const select = `SELECT a.id, a.title, a.url, a.excerpt, a.site_name, a.created_at,
-           a.source, a.author, a.item_type, a.note, a.zotero_key,${full ? ' a.content, a.abstract,' : ''}
+           a.source, a.author, a.item_type, a.note, a.zotero_key, a.content, a.abstract,
            ai.summary as insight_summary,
            GROUP_CONCAT(t.name) as tags
     FROM articles a
@@ -413,7 +443,7 @@ export async function getArticleSet(db, { ids, tag, full = false } = {}) {
     const result = await db.prepare(
       `${select} WHERE a.id IN (${list.map(() => '?').join(', ')})${tail}`
     ).bind(...list).all();
-    return result.results;
+    return withTextFlag(result.results, full);
   }
   if (tag) {
     const result = await db.prepare(
@@ -421,9 +451,20 @@ export async function getArticleSet(db, { ids, tag, full = false } = {}) {
          SELECT at2.article_id FROM article_tags at2 JOIN tags t2 ON t2.id = at2.tag_id WHERE t2.name = ?
        )${tail}`
     ).bind(tag).all();
-    return result.results;
+    return withTextFlag(result.results, full);
   }
   return [];
+}
+
+// has_text: does the article have text a model can read (hasTextToAnalyse —
+// the one shared test)? The content is read to answer that and then dropped
+// unless full=1 (the Claude export), so the local analysis stays light.
+function withTextFlag(rows, full) {
+  return rows.map(row => {
+    const out = { ...row, has_text: hasTextToAnalyse(row) };
+    if (!full) { delete out.content; delete out.abstract; }
+    return out;
+  });
 }
 
 // Rows for Send to Zotero: every text written about each article (see

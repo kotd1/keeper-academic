@@ -3,7 +3,7 @@
 
 import { Hono } from 'hono';
 import { cors } from 'hono/cors';
-import { createArticleDb, createTagDb, createInsightsDb, createSettingsDb, NOTE_MAX_LENGTH, CLAUDE_ANGLE_MAX_LENGTH, PROFILE_KEY, PROFILE_MAX_LENGTH, getArticleSet, SET_MAX_ARTICLES, getExportArticles, getSavedSetAnalysis } from './database.js';
+import { createArticleDb, createTagDb, createInsightsDb, createSettingsDb, NOTE_MAX_LENGTH, CLAUDE_ANGLE_MAX_LENGTH, PASTED_TEXT_MAX_LENGTH, PROFILE_KEY, PROFILE_MAX_LENGTH, getArticleSet, SET_MAX_ARTICLES, getExportArticles, getSavedSetAnalysis } from './database.js';
 import { fetchArticle } from './fetcher.js';
 import { createZoteroClient, mapZoteroItem, ZoteroWriteForbiddenError } from './zotero.js';
 import { runExportChunk, buildSetNote, EXPORT_CHUNK, EXPORT_ITEM_TYPES, DEFAULT_ITEM_TYPE, NOTE_TAG } from './zoteroexport.js';
@@ -407,6 +407,32 @@ app.put('/api/articles/:id/claude-angle', async (c) => {
     const existing = await articleDb.findById(id);
     if (!existing) return json({ error: 'Article not found' }, 404);
     await articleDb.updateClaudeAngle(id, value);
+    return json(await articleDb.findById(id));
+  } catch (error) {
+    return errorResponse(error);
+  }
+});
+
+// Paste the article's text by hand, for a site that blocked the fetch
+// (paywalls, bot checks). Plain text in; stored as escaped paragraphs with
+// text_source 'pasted', word count / reading time recomputed and the search
+// index updated (savePastedText → updateContent owns the FTS ordering).
+app.put('/api/articles/:id/text', async (c) => {
+  try {
+    const { articleDb } = getDb(c);
+    const id = parseInt(c.req.param('id'));
+    const body = await c.req.json().catch(() => ({}));
+    const text = body.text;
+    if (typeof text !== 'string' || !text.trim()) {
+      return json({ error: 'text must be a non-empty string' }, 400);
+    }
+    if (text.length > PASTED_TEXT_MAX_LENGTH) {
+      return json({ error: `Too long (max ${PASTED_TEXT_MAX_LENGTH.toLocaleString('en')} characters)` }, 400);
+    }
+    const existing = await articleDb.findById(id);
+    if (!existing) return json({ error: 'Article not found' }, 404);
+    if (existing.source === 'vibe') return json({ error: 'Saved analyses have no article text' }, 400);
+    await articleDb.savePastedText(id, text, existing.excerpt);
     return json(await articleDb.findById(id));
   } catch (error) {
     return errorResponse(error);

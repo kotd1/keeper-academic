@@ -1588,3 +1588,15 @@ textarea {
     transition-duration: 0.01ms !important;
   }
 }
+
+/* No saved text (blocked site, paywall): reader notice and set warning */
+.no-text-notice { margin: 0 0 20px; padding: 12px 14px; border-inline-start: 3px solid var(--danger); background: var(--surface); }
+.no-text-notice h3 { margin: 0 0 4px; font-size: var(--fs-md); }
+.no-text-notice p { margin: 0; font-size: var(--fs-sm); color: var(--ink-soft); }
+.no-text-notice label { display: block; font-size: var(--fs-sm); margin-bottom: 6px; }
+#noTextView .note-actions { justify-content: flex-start; }
+.no-text-inline { margin: 4px 0 8px; font-size: var(--fs-sm); }
+.set-no-text { margin: 0 0 12px; padding: 10px 12px; border-inline-start: 3px solid var(--danger); background: var(--surface); font-size: var(--fs-sm); }
+.set-no-text p { margin: 0 0 4px; }
+.set-no-text ul { margin: 4px 0 0; padding-inline-start: 20px; }
+.set-no-text .link-btn { text-align: start; }

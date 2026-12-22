@@ -14,9 +14,18 @@
   const SET_SUMMARY_MAX = 1200;
   const SET_TAKE_MAX = 3000;
 
-  // What fetcher.js buildFallback() stores when a site blocks the fetch. It is
-  // not the article, so treat it as no text.
-  const FETCH_FAILED = /^Content could not be fetched \(site blocked access\)/;
+  // Whether an article has text is decided in one place: textstate.js
+  // (KeeperText.hasFullText), loaded before this file.
+  const text = () => root.KeeperText;
+
+  // Put first in a prompt for an article with no saved text, before the
+  // instructions, so Claude cannot miss it.
+  const NO_TEXT_NOTE = [
+    'NOTE: The text of this article is not included — only its title,',
+    'source and URL. Do not guess its contents. Either ask me to paste the',
+    'text, or limit yourself to observations about the headline and the',
+    'public story it belongs to, and say clearly that you are doing so.'
+  ].join('\n');
 
   // HTML → readable plain text, keeping paragraph breaks. DOMParser documents
   // are inert (no resource loads, no handlers), like htmlToText in ollama.js.
@@ -64,8 +73,7 @@
   // The article's own text: full content, else the abstract (papers).
   // kind is '' when nothing real was saved.
   function savedText(article) {
-    const full = htmlToPlain(article.content);
-    if (full && !FETCH_FAILED.test(full)) return { text: full, kind: 'Full text' };
+    if (text().hasFullText(article)) return { text: htmlToPlain(article.content), kind: 'Full text' };
     const abstract = String(article.abstract || '').trim();
     if (abstract) return { text: abstract, kind: 'Abstract (no full text saved)' };
     return { text: '', kind: '' };
@@ -88,14 +96,14 @@
   // One article. `instructions` is the Research angle prompt in prose mode
   // (Ollama.researchAnglePrompt(profile, 'prose')), which already carries the
   // profile as orientation.
+  // With no saved text, NO_TEXT_NOTE goes first and no "text" section
+  // follows — not even the excerpt, which for a blocked site is a stand-in
+  // ("content unavailable (blocked by site)"), not part of the article.
   function articlePrompt(article, instructions) {
-    let { text: body, kind } = savedText(article);
-    if (!body) {
-      body = String(article.excerpt || '').trim();
-      kind = body ? 'Excerpt (no full text saved)' : 'Text';
-    }
+    const { text: body, kind } = savedText(article);
     const clipped = clip(body, ARTICLE_TEXT_MAX);
     const lines = [
+      ...(body ? [] : [NO_TEXT_NOTE, '']),
       instructions.trim(),
       '',
       '---',
@@ -108,11 +116,15 @@
     if (article.note) {
       lines.push('', "My take (the reader's own note, not part of the text):", article.note.trim());
     }
+    if (!body) {
+      lines.push('', 'Text: not included (no text was saved for this article).');
+      return lines.join('\n');
+    }
     lines.push('', `${kind}:`);
     if (clipped.truncated) {
       lines.push(`[The text is long: only the first ${clipped.text.length.toLocaleString('en')} of ${clipped.total.toLocaleString('en')} characters are included below.]`);
     }
-    lines.push('', clipped.text || `(no text saved${realUrl(article) ? ' — only the URL' : ''})`);
+    lines.push('', clipped.text);
     if (clipped.truncated) lines.push('', '[…text truncated here]');
     return lines.join('\n');
   }
@@ -129,7 +141,7 @@
     const caps = shareBudget(texts.map(t => t.text.length), budget);
     const clipped = texts.map((t, i) => clip(t.text, caps[i]));
     const shortened = clipped.map((c, i) => (c.truncated ? `[${i + 1}]` : null)).filter(Boolean);
-    const missing = texts.map((t, i) => (t.text ? null : `[${i + 1}]`)).filter(Boolean);
+    const missing = texts.map((t, i) => (t.text ? null : `[${i + 1}] ${articles[i].title || ''}`.trim())).filter(Boolean);
 
     const notes = [
       'Each text comes with its URL, the AI summary when there is one, the',
@@ -138,7 +150,12 @@
         ? `To fit, these texts were shortened (cut at a paragraph boundary; each is marked): ${shortened.join(', ')}.`
         : 'All texts are complete.',
       missing.length
-        ? `No text was saved for ${missing.join(', ')} — only the URL (and title, and summary if any).`
+        ? [
+            `NO TEXT for ${missing.length === 1 ? 'this article' : `these ${missing.length} articles`} — only title, source and URL (and the`,
+            'AI summary, if one is shown). Do not guess their contents; say so where',
+            'you rely on a headline alone:',
+            ...missing.map(m => '- ' + m)
+          ].join('\n')
         : ''
     ].filter(Boolean).join('\n');
 
@@ -176,7 +193,7 @@ ${notes}`;
       }
       const t = texts[i], c = clipped[i];
       if (!t.text) {
-        lines.push('', `Text: no text saved${realUrl(a) ? ' — only the URL' : ''}.`);
+        lines.push('', `Text: not included — no text was saved${realUrl(a) ? ' (only the URL)' : ''}. Do not guess its contents.`);
       } else {
         lines.push('', `${t.kind}${c.truncated ? ` (shortened: first ${c.text.length.toLocaleString('en')} of ${c.total.toLocaleString('en')} characters)` : ''}:`, '', c.text);
         if (c.truncated) lines.push('', '[…text shortened here]');
@@ -250,5 +267,5 @@ ${notes}`;
     return a.download;
   }
 
-  root.KeeperClaude = { articlePrompt, setPrompt, deliver, download, fileName, htmlToPlain, clip, shareBudget, ARTICLE_TEXT_MAX, SET_TEXT_BUDGET };
+  root.KeeperClaude = { NO_TEXT_NOTE, savedText, articlePrompt, setPrompt, deliver, download, fileName, htmlToPlain, clip, shareBudget, ARTICLE_TEXT_MAX, SET_TEXT_BUDGET };
 })(typeof window !== 'undefined' ? window : globalThis);

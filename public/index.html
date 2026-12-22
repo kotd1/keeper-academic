@@ -169,6 +169,25 @@
         </div>
         <div id="readerTags" class="reader-tags"></div>
 
+        <!-- Shown when no text was saved (site blocked the fetch, paywall). -->
+        <section id="noTextNotice" class="no-text-notice" hidden aria-labelledby="noTextHeading">
+          <div id="noTextView">
+            <h3 id="noTextHeading">No text saved from this site</h3>
+            <p>The site blocked Keeper, so only the title and link are saved. Summarise and the research angle need the text: open the original, copy the article and paste it here.</p>
+            <div class="note-actions">
+              <button type="button" class="btn btn-primary btn-small" id="pasteTextBtn">Paste the text</button>
+            </div>
+          </div>
+          <div id="noTextEdit" hidden>
+            <label for="pasteTextInput">The article's text</label>
+            <textarea id="pasteTextInput" dir="auto" class="note-input" rows="10" placeholder="Paste the article here. Plain text is fine; blank lines become paragraphs."></textarea>
+            <div class="note-actions">
+              <button type="button" class="btn btn-secondary btn-small" id="pasteTextCancelBtn">Cancel</button>
+              <button type="button" class="btn btn-primary btn-small" id="pasteTextSaveBtn">Save text</button>
+            </div>
+          </div>
+        </section>
+
         <section id="noteSection" class="note-section" aria-labelledby="noteHeading">
           <div class="note-header">
             <h3 id="noteHeading">Your take</h3>
@@ -366,10 +385,23 @@
     </div>
   </div>
 
+  <div id="noTextModal" class="modal hidden" role="dialog" aria-labelledby="noTextModalTitle">
+    <div class="modal-content">
+      <h2 id="noTextModalTitle">No saved text</h2>
+      <p>This article has no saved text. Paste it first, or send title and link only?</p>
+      <div class="modal-actions">
+        <button type="button" id="noTextCancelBtn" class="btn btn-secondary">Cancel</button>
+        <button type="button" id="noTextAnywayBtn" class="btn btn-secondary">Send anyway</button>
+        <button type="button" id="noTextPasteBtn" class="btn btn-primary">Paste text</button>
+      </div>
+    </div>
+  </div>
+
   <div id="setModal" class="modal hidden" role="dialog" aria-labelledby="setTitle">
     <div class="modal-content modal-wide">
       <h2 id="setTitle">Analyse</h2>
       <p id="setIntro">The AI reads these articles together — their summaries, your takes and your research profile — and looks for what they add up to.</p>
+      <div id="setNoText" class="set-no-text" hidden></div>
       <div id="setResult" class="range-vibe-result"></div>
       <div class="modal-actions">
         <button type="button" id="setCloseBtn" class="btn btn-secondary">Close</button>
@@ -518,6 +550,7 @@
   <script src="tagtools.js"></script>
   <script src="share.js"></script>
   <script src="ollama.js"></script>
+  <script src="textstate.js"></script>
   <script src="claudeprompt.js"></script>
   <script src="app.js"></script>
 </body>

@@ -433,10 +433,21 @@ Respond with ONLY valid JSON, no other text.`;
 // model; per-article text shrinks to fit the context window.
 const SET_PREDICT = 1800;
 
+function placeholderExcerpt(excerpt) {
+  const kt = globalThis.KeeperText;
+  return kt ? kt.isPlaceholderExcerpt(excerpt) : /content unavailable \(blocked by site\)/i.test(String(excerpt || ''));
+}
+
 async function generateSetAnalysis(articles, label, callbacks = {}) {
   const hasNotes = articles.some(a => a.note);
   const field = (s) => String(s || '').replace(/\s+/g, ' ').trim();
   const cut = (s, n) => (s.length > n ? s.substring(0, n) + '…' : s);
+
+  // has_text comes from GET /api/articles/set (KeeperText.hasTextToAnalyse).
+  const noText = articles.map((a, i) => (a.has_text === false ? `[${i + 1}]` : null)).filter(Boolean);
+  const noTextNote = noText.length
+    ? `\nNo text was saved for ${noText.join(', ')} (the site blocked it): you have only the title, and a summary if one is shown. Do not guess what those articles say.\n`
+    : '';
 
   const head = `I picked ${articles.length} saved articles (${label}) to read together. They are numbered and listed oldest first. Respond in JSON with exactly this format:
 {"overview": "3-4 sentences", "themes": [{"name": "theme", "description": "1 sentence", "items": [1, 3]}], "tensions": ["..."]${hasNotes ? ', "my_takes": "2-3 sentences"' : ''}, "puzzles": ["..."], "field_sites": ["..."], "questions": ["..."]}
@@ -454,6 +465,7 @@ Respond with ONLY valid JSON, no other text.${promptProfile ? `
 
 ${profileOrientation(promptProfile.slice(0, 2500))}` : ''}
 
+${noTextNote}
 Articles:
 `;
 
@@ -467,7 +479,9 @@ Articles:
     const date = a.created_at ? new Date(a.created_at).toISOString().slice(0, 10) : '';
     const meta = [a.site_name, date].filter(Boolean).join(', ');
     const tags = a.tags ? ` [${a.tags}]` : '';
-    const body = field(a.insight_summary || a.excerpt);
+    // A blocked site's excerpt is a stand-in ("content unavailable"), not text.
+    const excerpt = a.has_text === false || placeholderExcerpt(a.excerpt) ? '' : a.excerpt;
+    const body = field(a.insight_summary || excerpt);
     const summary = body ? `\n  ${a.insight_summary ? 'Summary' : 'Excerpt'}: ${cut(body, summaryMax)}` : '';
     const note = a.note ? `\n  My take: ${cut(field(a.note), noteMax)}` : '';
     return `[${i + 1}] "${field(a.title)}"${meta ? ` (${meta})` : ''}${tags}${summary}${note}`;

@@ -17,7 +17,10 @@ const skip = DatabaseSync ? false : 'node:sqlite is not available in this Node v
 function load(file, extra = {}) {
   const context = { window: {}, DOMParser, console, ...extra };
   vm.createContext(context);
-  vm.runInContext(readFileSync(new URL(`../public/${file}`, import.meta.url), 'utf8'), context);
+  // claudeprompt.js relies on KeeperText (textstate.js), loaded first as on the page.
+  for (const f of ['textstate.js', file]) {
+    vm.runInContext(readFileSync(new URL(`../public/${f}`, import.meta.url), 'utf8'), context);
+  }
   return context.window;
 }
 
@@ -57,9 +60,11 @@ test('long text is cut at a boundary and the prompt says so', () => {
   assert.ok(p.length < KeeperClaude.ARTICLE_TEXT_MAX + 2000);
 });
 
-test('without full text the prompt uses the excerpt and says it is one', () => {
+test('without full text the prompt warns first and leaves the excerpt out', () => {
   const p = KeeperClaude.articlePrompt({ ...ARTICLE, content: null, excerpt: 'Just the teaser.' }, 'Instructions.');
-  assert.match(p, /Excerpt \(no full text saved\):\n\nJust the teaser\./);
+  assert.ok(p.startsWith(KeeperClaude.NO_TEXT_NOTE + '\n\nInstructions.'));
+  assert.doesNotMatch(p, /Just the teaser/);
+  assert.match(p, /Text: not included \(no text was saved for this article\)\.$/);
 });
 
 test('set prompt contains each URL, summary, take and the article text', () => {
@@ -75,8 +80,8 @@ test('set prompt contains each URL, summary, take and the article text', () => {
   assert.doesNotMatch(p, /full texts are not included/);
   assert.match(p, /All texts are complete\./);
   assert.match(p, /## \[1\] One\nA · saved 2026-01-01\nURL: https:\/\/a\.example\/one\n\nSummary: Summary one\.\n\nMy take: Take one\.\n\nFull text:\n\nBody of one\.\n\nMore of one\./);
-  assert.match(p, /## \[2\] Two\nB · saved 2026-01-02\nURL: https:\/\/b\.example\/two\n\nText: no text saved — only the URL\./, 'the fetch-failed placeholder is not text');
-  assert.match(p, /No text was saved for \[2\] — only the URL/);
+  assert.match(p, /## \[2\] Two\nB · saved 2026-01-02\nURL: https:\/\/b\.example\/two\n\nText: not included — no text was saved \(only the URL\)\./, 'the fetch-failed placeholder is not text');
+  assert.match(p, /NO TEXT for this article — only title, source and URL[\s\S]*- \[2\] Two/);
   assert.match(p, /## \[3\] Three\n\nAbstract \(no full text saved\):\n\nAbstract three\./);
   assert.doesNotMatch(p, /keeper:\/\//);
   assert.match(p, /not JSON/);

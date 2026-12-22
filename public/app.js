@@ -250,6 +250,13 @@ function initEventListeners() {
     if (selectedIds.size) openZoteroExport({ ids: [...selectedIds], label: `${selectedIds.size} selected articles` });
   });
   document.getElementById('zxSendBtn').addEventListener('click', runZoteroExport);
+  // No saved text: paste it in the reader; the Claude export asks first.
+  document.getElementById('pasteTextBtn').addEventListener('click', showPasteText);
+  document.getElementById('pasteTextCancelBtn').addEventListener('click', renderNoTextNotice);
+  document.getElementById('pasteTextSaveBtn').addEventListener('click', savePastedText);
+  document.getElementById('noTextCancelBtn').addEventListener('click', () => closeNoTextModal());
+  document.getElementById('noTextAnywayBtn').addEventListener('click', () => closeNoTextModal('anyway'));
+  document.getElementById('noTextPasteBtn').addEventListener('click', () => closeNoTextModal('paste'));
   document.getElementById('zxCloseBtn').addEventListener('click', closeZoteroExport);
   const onCtrlEnter = (el, fn) => el.addEventListener('keydown', (e) => {
     if (e.key === 'Enter' && (e.ctrlKey || e.metaKey)) { e.preventDefault(); fn(); }
@@ -674,7 +681,7 @@ async function openReader(id) {
     document.getElementById('readerAuthor').textContent = currentArticle.author || '';
     document.getElementById('readerSite').textContent = currentArticle.site_name || currentArticle.publication || '';
     document.getElementById('readerTime').textContent = currentArticle.reading_time ? `${currentArticle.reading_time} min read` : '';
-    document.getElementById('readerBody').innerHTML = sanitizeHtml(currentArticle.content || (currentArticle.abstract ? `<div class="abstract-display"><h3>Abstract</h3><p>${escapeHtml(currentArticle.abstract)}</p></div>` : '<p>No content available</p>'));
+    renderReaderBody();
     // Only ever hand the browser an http(s) URL — Pocket/Zotero imports can
     // carry javascript: and data: URLs, which would execute on click.
     document.getElementById('originalLink').href = safeExternalHref(currentArticle.url);
@@ -751,6 +758,7 @@ async function openReader(id) {
 
     renderNote();
     renderClaudeAngle();
+    renderNoTextNotice();
 
     // Load AI insights
     loadInsights(currentArticle.id);
@@ -883,8 +891,14 @@ async function handToClaude(text) {
   return outcome;
 }
 
-async function sendArticleToClaude() {
+async function sendArticleToClaude({ confirmed = false } = {}) {
   if (!currentArticle) return;
+  if (!confirmed && !KeeperText.hasTextToAnalyse(currentArticle)) {
+    // Paste first, or send title and link only? (closeNoTextModal decides)
+    document.getElementById('noTextModal').classList.remove('hidden');
+    document.getElementById('noTextPasteBtn').focus();
+    return;
+  }
   const instructions = Ollama.researchAnglePrompt(researchProfile, 'prose');
   await handToClaude(KeeperClaude.articlePrompt(currentArticle, instructions));
 }
@@ -946,6 +960,102 @@ async function deleteClaudeAngle() {
   if (!confirm("Remove Claude's angle on this article?")) return;
   document.getElementById('claudeInput').value = '';
   await saveClaudeAngle();
+}
+
+// --- No saved text (blocked sites, paywalls) ---
+//
+// KeeperText.hasTextToAnalyse() (textstate.js) is the one test. With no text
+// the reader says so and offers a paste box; Summarise and the research angle
+// don't call the model; the Claude export asks first; set analyses list the
+// articles concerned.
+
+function renderReaderBody() {
+  const a = currentArticle;
+  let html;
+  if (KeeperText.hasFullText(a)) html = a.content;
+  else if (a.abstract) html = `<div class="abstract-display"><h3>Abstract</h3><p>${escapeHtml(a.abstract)}</p></div>`;
+  else if (a.source === 'vibe') html = a.content || '';
+  else html = ''; // the notice above says it; a fetch-failed stand-in is not text
+  document.getElementById('readerBody').innerHTML = sanitizeHtml(html);
+  document.getElementById('readerTime').textContent = a.reading_time ? `${a.reading_time} min read` : '';
+}
+
+function renderNoTextNotice() {
+  const notice = document.getElementById('noTextNotice');
+  const show = !!currentArticle && currentArticle.source !== 'vibe' && !KeeperText.hasTextToAnalyse(currentArticle);
+  notice.hidden = !show;
+  document.getElementById('noTextView').hidden = false;
+  document.getElementById('noTextEdit').hidden = true;
+}
+
+function showPasteText() {
+  const notice = document.getElementById('noTextNotice');
+  notice.hidden = false;
+  document.getElementById('noTextView').hidden = true;
+  document.getElementById('noTextEdit').hidden = false;
+  const input = document.getElementById('pasteTextInput');
+  notice.scrollIntoView({ block: 'start', behavior: 'smooth' });
+  input.focus({ preventScroll: true });
+}
+
+async function savePastedText() {
+  if (!currentArticle) return;
+  const articleId = currentArticle.id;
+  const text = document.getElementById('pasteTextInput').value.trim();
+  if (!text) { showToast('Paste the text first'); return; }
+  const btn = document.getElementById('pasteTextSaveBtn');
+  btn.disabled = true;
+  try {
+    const res = await authFetch(`/api/articles/${articleId}/text`, {
+      method: 'PUT',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ text })
+    });
+    const body = await res.json().catch(() => ({}));
+    if (!res.ok) throw new Error(body.error || `server answered ${res.status}`);
+    document.getElementById('pasteTextInput').value = '';
+    if (currentArticle && currentArticle.id === articleId) {
+      currentArticle = { ...currentArticle, ...body };
+      renderReaderBody();
+      renderNoTextNotice();
+      const insights = document.getElementById('insightsContent');
+      if (insights && insights.querySelector('.no-text-inline')) insights.innerHTML = emptyInsightsHtml();
+    }
+    showToast(`Text saved — ${body.word_count.toLocaleString()} words`, { saved: true });
+    loadArticles();
+  } catch (error) {
+    showToast('Not saved: ' + error.message);
+  } finally {
+    btn.disabled = false;
+  }
+}
+
+function noTextToAnalyseHtml() {
+  return `<p class="no-text-inline set-error">No text to analyse; paste the text first.</p>
+    <div class="insights-actions"><button type="button" class="btn btn-primary btn-small" onclick="showPasteText()">Paste the text</button></div>`;
+}
+
+// choice: 'paste', 'anyway' or undefined (cancel).
+function closeNoTextModal(choice) {
+  document.getElementById('noTextModal').classList.add('hidden');
+  if (choice === 'paste') showPasteText();
+  else if (choice === 'anyway') sendArticleToClaude({ confirmed: true });
+}
+
+// Analyse window: name the articles with no text, numbered as in the prompt,
+// each a link to open it and paste the text.
+function renderSetNoText(articles) {
+  const box = document.getElementById('setNoText');
+  const rows = articles.map((a, i) => ({ a, n: i + 1 })).filter(({ a }) => a.has_text === false);
+  if (!rows.length) { box.hidden = true; box.innerHTML = ''; return; }
+  box.innerHTML = `<p><strong>No text saved for ${rows.length === 1 ? 'one article' : `${rows.length} articles`}</strong> — the AI and Claude will see only ${rows.length === 1 ? 'its' : 'their'} title and link. Open ${rows.length === 1 ? 'it' : 'each'} to paste the text first:</p>
+    <ul>${rows.map(({ a, n }) => `<li>[${n}] <button type="button" class="link-btn" onclick="openFromSet(${a.id})" dir="${textDir(a.title || '')}">${escapeHtml(a.title || 'Untitled')}</button></li>`).join('')}</ul>`;
+  box.hidden = false;
+}
+
+function openFromSet(id) {
+  closeSetModal();
+  openReader(id);
 }
 
 // The set currently shown in the Analyse window, for the Claude export:
@@ -1551,6 +1661,10 @@ window._insightJobs = {};
 
 async function generateArticleInsights() {
   if (!currentArticle) return;
+  if (!KeeperText.hasTextToAnalyse(currentArticle)) {
+    document.getElementById('insightsContent').innerHTML = noTextToAnalyseHtml();
+    return;
+  }
 
   const articleId = currentArticle.id;
   const article = { ...currentArticle }; // snapshot so navigation doesn't lose it
@@ -1713,6 +1827,11 @@ async function startBatchInsights(list) {
       // Fetch full article content for summarization
       const res = await authFetch(`/api/articles/${article.id}`);
       const fullArticle = await res.json();
+      // Nothing to read: never call the model on a title alone.
+      if (!KeeperText.hasTextToAnalyse(fullArticle)) {
+        window._batchQueue.noText = (window._batchQueue.noText || 0) + 1;
+        continue;
+      }
 
       const isAcademic = fullArticle.source === 'zotero';
       const generateFn = isAcademic ? Ollama.generateAcademicInsights : Ollama.generateInsights;
@@ -1755,7 +1874,8 @@ async function startBatchInsights(list) {
     const q = window._batchQueue;
     const attempted = q.active ? q.total : q.current;
     const failed = q.failed || 0;
-    showToast(`Batch complete: ${attempted - failed}/${q.total} articles summarised${failed ? ` · ${failed} couldn't be generated — try them again` : ''}`);
+    const noText = q.noText || 0;
+    showToast(`Batch complete: ${attempted - failed - noText}/${q.total} articles summarised${failed ? ` · ${failed} couldn't be generated — try them again` : ''}${noText ? ` · ${noText} skipped: no text saved — paste the text first` : ''}`);
   }
   window._batchQueue = null;
   document.getElementById('batchProgress').classList.add('hidden');
@@ -1889,6 +2009,11 @@ function emptyInsightsHtml() {
 // Generate the research angle for the open article, on demand only.
 async function generateResearchAngleForCurrent() {
   if (!currentArticle) return;
+  if (!KeeperText.hasTextToAnalyse(currentArticle)) {
+    const target = document.getElementById('angleArea') || document.getElementById('insightsContent');
+    target.innerHTML = noTextToAnalyseHtml();
+    return;
+  }
   const articleId = currentArticle.id;
   const article = { ...currentArticle };
   const { connected } = await Ollama.checkConnection();
@@ -2104,6 +2229,7 @@ async function analyseSet({ ids, tag, label }) {
   lastSetAnalysis = null;
   claudeSet = null;
   document.getElementById('setClaudeActions').hidden = true;
+  document.getElementById('setNoText').hidden = true;
   result.innerHTML = '<div class="vibe-meta">Loading articles…</div>';
   modal.classList.remove('hidden');
 
@@ -2118,6 +2244,8 @@ async function analyseSet({ ids, tag, label }) {
     return;
   }
 
+  renderSetNoText(articles);
+
   // Claude can read the set even without local summaries or Ollama.
   claudeSet = { ids, tag, label, prompt: null };
   document.getElementById('setClaudeActions').hidden = false;
@@ -2127,7 +2255,8 @@ async function analyseSet({ ids, tag, label }) {
     return;
   }
 
-  const missing = articles.filter(a => !a.insight_summary);
+  // Summarising first only helps articles that have text to summarise.
+  const missing = articles.filter(a => !a.insight_summary && a.has_text !== false);
   const notes = articles.filter(a => a.note).length;
   const meta = `${articles.length} articles · ${articles.length - missing.length} with AI summaries · ${notes} with your take`;
 
