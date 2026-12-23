@@ -1322,6 +1322,8 @@ textarea {
   left: 50%;
   bottom: 24px;
   z-index: 2000;
+  /* max-content: left: 50% alone would cap the width at half the screen */
+  width: max-content;
   max-width: min(92vw, 520px);
   padding: 12px 18px;
   transform: translateX(-50%);
@@ -1600,3 +1602,49 @@ textarea {
 .set-no-text p { margin: 0 0 4px; }
 .set-no-text ul { margin: 4px 0 0; padding-inline-start: 20px; }
 .set-no-text .link-btn { text-align: start; }
+
+/* --- Touch gestures on cards (swipe.js): swipe right = read, left = delete,
+       long-press = select. Phones and tablets only; desktop is unchanged. --- */
+.articles-list { position: relative; }
+@media (pointer: coarse) {
+  .article-card {
+    touch-action: pan-y;            /* the browser scrolls; sideways moves are ours */
+    -webkit-user-select: none;      /* long-press selects the card, not its text */
+    user-select: none;
+    -webkit-touch-callout: none;
+  }
+}
+.article-card.swiping { z-index: 1; background: var(--paper); will-change: transform; }
+.grid-view .article-card.swiping { background: var(--surface); }
+.swipe-bg {
+  position: absolute;
+  z-index: 0;
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  padding: 0 20px;
+  font-size: var(--fs-sm);
+  font-weight: 600;
+  pointer-events: none;
+}
+.grid-view .swipe-bg { border-radius: var(--radius); }
+.swipe-label { display: none; align-items: center; gap: 8px; }
+.swipe-bg.swipe-read { background: var(--hl); color: var(--hl-text); }
+.swipe-bg.swipe-read .swipe-label-read { display: inline-flex; }
+.swipe-bg.swipe-delete { background: #b42318; color: #fff; justify-content: flex-end; }
+.swipe-bg.swipe-delete .swipe-label-delete { display: inline-flex; }
+.swipe-label .icon { width: 20px; height: 20px; }
+
+.toast-action {
+  margin-inline-start: 4px;
+  padding: 6px 4px;
+  border: none;
+  background: none;
+  color: inherit;
+  font: inherit;
+  font-weight: 700;
+  text-decoration: underline;
+  text-underline-offset: 3px;
+  cursor: pointer;
+  min-height: 32px;
+}

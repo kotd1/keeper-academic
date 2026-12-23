@@ -352,6 +352,7 @@ function initEventListeners() {
 
   // Select articles and analyse them together (or a whole tag)
   document.getElementById('selectModeBtn').addEventListener('click', () => setSelectMode(!selectMode));
+  initCardGestures();
   document.getElementById('selectionDoneBtn').addEventListener('click', () => setSelectMode(false));
   document.getElementById('selectionClearBtn').addEventListener('click', () => {
     selectedIds.clear();
@@ -571,8 +572,14 @@ async function searchArticles(query) {
   }
 }
 
+// The articles the list is showing right now (a view, a tag or a search),
+// minus any whose swipe-delete is still waiting out its Undo window.
+let shownArticles = [];
+
 function renderArticles(articles) {
   const list = document.getElementById('articlesList');
+  articles = articles.filter(a => !pendingDeletes.has(a.id));
+  shownArticles = articles;
 
   if (articles.length === 0) {
     list.innerHTML = emptyStateHtml();
@@ -1382,9 +1389,23 @@ async function updateCounts() {
 }
 
 let toastTimer = null;
-function showToast(message, { saved = false } = {}) {
+// action: { label, run } adds a button ("Marked as read · Undo"); the toast
+// then stays for `duration` ms (default 6 s) so there is time to tap it.
+function showToast(message, { saved = false, action = null, duration } = {}) {
   const toast = document.getElementById('toast');
   toast.textContent = message;
+  if (action) {
+    const btn = document.createElement('button');
+    btn.type = 'button';
+    btn.className = 'toast-action';
+    btn.textContent = action.label;
+    btn.addEventListener('click', () => {
+      clearTimeout(toastTimer);
+      toast.classList.add('hidden');
+      action.run();
+    });
+    toast.append(' · ', btn);
+  }
   // Re-trigger the highlighter sweep on every save, not just the first.
   toast.classList.remove('toast-saved');
   void toast.offsetWidth;
@@ -1393,7 +1414,7 @@ function showToast(message, { saved = false } = {}) {
   clearTimeout(toastTimer);
   toastTimer = setTimeout(() => {
     toast.classList.add('hidden');
-  }, saved ? 2200 : 3500);
+  }, duration || (action ? 6000 : saved ? 2200 : 3500));
 }
 
 // --- Tidy tags: merge near-duplicate spellings across the library ---
@@ -2165,6 +2186,152 @@ async function loadInsights(articleId) {
   } catch {
     container.innerHTML = emptyInsightsHtml();
   }
+}
+
+// --- Touch gestures on cards (swipe.js) ---
+//
+// Phones only (touch pointers); every button stays. Swipe right = mark read,
+// swipe left = delete with Undo (DELETE goes out only when the Undo window
+// closes, or at once if the page is hidden or closed), long-press = select
+// mode with that card selected. No swipes in select mode.
+
+const SWIPE_UNDO_MS = 6000;
+const pendingDeletes = new Map(); // id -> { article, index, timer }
+
+function initCardGestures() {
+  KeeperSwipe.attach(document.getElementById('articlesList'), {
+    canSwipe(card) {
+      if (selectMode) return null;
+      const article = shownById(card);
+      if (!article) return null;
+      // Right = read: not for finished articles (the Done view) or saved analyses.
+      return { right: article.source !== 'vibe' && !isDone(article), left: true };
+    },
+    canLongPress: () => !selectMode,
+    onSwipe(direction, card) {
+      const article = shownById(card);
+      if (!article) { KeeperSwipe.reset(card, { animate: false }); return; }
+      if (direction === 'right') markReadBySwipe(article, card);
+      else deleteBySwipe(article, card);
+    },
+    onLongPress(card) {
+      const id = parseInt(card.dataset.id, 10);
+      if (navigator.vibrate) { try { navigator.vibrate(10); } catch { /* not allowed */ } }
+      setSelectMode(true);
+      selectedIds.add(id);
+      renderSelection();
+    }
+  });
+  // A pending delete must not be lost when the page goes away.
+  window.addEventListener('pagehide', () => flushPendingDeletes());
+  document.addEventListener('visibilitychange', () => {
+    if (document.visibilityState === 'hidden') flushPendingDeletes();
+  });
+}
+
+function shownById(card) {
+  const id = parseInt(card.dataset.id, 10);
+  return shownArticles.find(a => a.id === id) || null;
+}
+
+// Re-show the current list: the search results if there is a search.
+function refreshList() {
+  const q = document.getElementById('searchInput').value.trim();
+  if (q) searchArticles(q);
+  else loadArticles();
+}
+
+async function setStatus(id, status) {
+  const res = await authFetch(`/api/articles/${id}/reading-status`, {
+    method: 'PATCH',
+    headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify({ status })
+  });
+  if (!res.ok) throw new Error(`server answered ${res.status}`);
+}
+
+async function removeShownCard(article, card) {
+  shownArticles = shownArticles.filter(a => a.id !== article.id);
+  await KeeperSwipe.collapse(card);
+  if (!shownArticles.length) renderArticles([]);
+}
+
+async function markReadBySwipe(article, card) {
+  const previous = article.reading_status || 'unread';
+  // In My list a read article leaves; elsewhere (Favourites, Notes, search)
+  // it stays and just shows its new status.
+  const leaves = currentView === 'unread';
+  if (leaves) removeShownCard(article, card);
+  else KeeperSwipe.reset(card);
+  try {
+    await setStatus(article.id, 'read');
+  } catch (error) {
+    showToast("Couldn't mark it as read: " + error.message);
+    refreshList();
+    return;
+  }
+  article.reading_status = 'read';
+  if (!leaves) renderArticles(shownArticles);
+  updateCounts();
+  showToast('Marked as read', {
+    action: {
+      label: 'Undo',
+      async run() {
+        try {
+          await setStatus(article.id, previous);
+          refreshList();
+        } catch (error) {
+          showToast("Couldn't undo: " + error.message);
+        }
+      }
+    }
+  });
+}
+
+function deleteBySwipe(article, card) {
+  // One Undo at a time: an earlier pending delete goes through now.
+  flushPendingDeletes();
+  const index = shownArticles.findIndex(a => a.id === article.id);
+  const timer = setTimeout(() => commitDelete(article.id), SWIPE_UNDO_MS);
+  pendingDeletes.set(article.id, { article, index, timer });
+  removeShownCard(article, card);
+  showToast('Deleted', {
+    duration: SWIPE_UNDO_MS,
+    action: { label: 'Undo', run: () => undoDelete(article.id) }
+  });
+}
+
+function undoDelete(id) {
+  const entry = pendingDeletes.get(id);
+  if (!entry) return;
+  clearTimeout(entry.timer);
+  pendingDeletes.delete(id);
+  const list = shownArticles.slice();
+  list.splice(Math.min(Math.max(entry.index, 0), list.length), 0, entry.article);
+  renderArticles(list);
+}
+
+// keepalive lets the request finish after the page is gone.
+function commitDelete(id, { keepalive = false } = {}) {
+  const entry = pendingDeletes.get(id);
+  if (!entry) return;
+  clearTimeout(entry.timer);
+  pendingDeletes.delete(id);
+  authFetch(`/api/articles/${id}`, { method: 'DELETE', keepalive })
+    .then(res => {
+      if (!res.ok) throw new Error(`server answered ${res.status}`);
+      if (currentArticle && currentArticle.id === id) closeReader();
+      updateCounts();
+      loadTags();
+    })
+    .catch(error => {
+      showToast(`Couldn't delete “${truncate(entry.article.title || '', 40)}”: ${error.message}`);
+      refreshList();
+    });
+}
+
+function flushPendingDeletes() {
+  for (const id of [...pendingDeletes.keys()]) commitDelete(id, { keepalive: true });
 }
 
 // --- Select and analyse a set of articles ---
