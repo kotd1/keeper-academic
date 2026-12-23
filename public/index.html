@@ -48,6 +48,7 @@
         <input type="text" id="addTagsInput" dir="auto" placeholder="Tags" />
         <label class="visually-hidden" for="addNoteInput">Your take</label>
         <textarea id="addNoteInput" dir="auto" class="note-input" rows="2" placeholder="Your take (optional)"></textarea>
+        <label class="read-toggle"><input type="checkbox" id="addAlreadyRead" /><svg class="icon" viewBox="0 0 24 24" aria-hidden="true"><path d="M4.5 12.5l5 5L19.5 7"/></svg>Already read</label>
       </form>
 
       <nav class="nav" aria-label="Views">
@@ -259,7 +260,8 @@
       <input type="text" id="sheetTags" dir="auto" placeholder="Type to find or add a tag" />
       <div class="quick-chips" id="sheetQuickTags" aria-label="Frequent tags"></div>
       <label class="field-label" for="sheetNote">Your take <span class="field-optional">optional</span></label>
-      <textarea id="sheetNote" dir="auto" class="note-input" rows="3" placeholder="A few sentences on what you make of it"></textarea>
+        <textarea id="sheetNote" dir="auto" class="note-input" rows="3" placeholder="A few sentences on what you make of it"></textarea>
+      <div style="margin-top:12px;"><label class="read-toggle"><input type="checkbox" id="sheetAlreadyRead" /><svg class="icon" viewBox="0 0 24 24" aria-hidden="true"><path d="M4.5 12.5l5 5L19.5 7"/></svg>Already read</label></div>
       <div class="modal-actions">
         <button type="button" class="btn btn-secondary" id="sheetCancelBtn">Cancel</button>
         <button type="submit" class="btn btn-primary" id="sheetSaveBtn">Save</button>

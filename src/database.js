@@ -43,6 +43,8 @@ export const CLAUDE_ANGLE_MAX_LENGTH = 20000;
 // `reading_status` can be NULL on rows written before migration 0003's
 // default applied, so NULL counts as unread.
 export const DONE_STATUSES = ['read', 'reviewed'];
+// Every reading status an article can have.
+export const READING_STATUSES = ['unread', 'reading', 'read', 'reviewed'];
 const DONE_SQL = `COALESCE(a.reading_status, 'unread') IN (${DONE_STATUSES.map(s => `'${s}'`).join(', ')})`;
 
 // --- FTS5 sync helpers ---
@@ -93,8 +95,8 @@ export function createArticleDb(db) {
       const result = await db.prepare(
         `INSERT INTO articles (url, title, content, excerpt, author, site_name, word_count, reading_time,
          source, zotero_key, doi, authors, item_type, publication, abstract, reading_status,
-         note, note_updated_at, text_source, created_at, updated_at)
-         VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`
+         reading_status_updated_at, note, note_updated_at, text_source, created_at, updated_at)
+         VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`
       ).bind(
         article.url,
         article.title,
@@ -114,6 +116,8 @@ export function createArticleDb(db) {
         article.publication ?? null,
         article.abstract ?? null,
         article.readingStatus || 'unread',
+        // Saved straight to a status ("Already read"): it was set now.
+        article.readingStatus ? now : null,
         note,
         note ? now : null,
         hasFullText(article) ? (article.textSource || 'extracted') : null,

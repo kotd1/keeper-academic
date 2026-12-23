@@ -46,6 +46,14 @@
       min-height: 60px;
     }
 
+    label.check {
+      display: flex;
+      align-items: center;
+      gap: 6px;
+      font-weight: 400;
+      cursor: pointer;
+    }
+    label.check input { margin: 0; }
     .buttons {
       display: flex;
       gap: 8px;
@@ -118,6 +126,9 @@
   <div class="form-group">
     <label>Tags (comma-separated, optional)</label>
     <textarea id="tags" placeholder="e.g., research, to-read, media"></textarea>
+  </div>
+  <div class="form-group">
+    <label class="check"><input type="checkbox" id="alreadyRead"> Already read</label>
   </div>
 
   <div class="buttons">

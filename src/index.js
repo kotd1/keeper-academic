@@ -3,7 +3,7 @@
 
 import { Hono } from 'hono';
 import { cors } from 'hono/cors';
-import { createArticleDb, createTagDb, createInsightsDb, createSettingsDb, NOTE_MAX_LENGTH, CLAUDE_ANGLE_MAX_LENGTH, PASTED_TEXT_MAX_LENGTH, PROFILE_KEY, PROFILE_MAX_LENGTH, getArticleSet, SET_MAX_ARTICLES, getExportArticles, getSavedSetAnalysis } from './database.js';
+import { createArticleDb, createTagDb, createInsightsDb, createSettingsDb, NOTE_MAX_LENGTH, CLAUDE_ANGLE_MAX_LENGTH, PASTED_TEXT_MAX_LENGTH, PROFILE_KEY, PROFILE_MAX_LENGTH, getArticleSet, READING_STATUSES, SET_MAX_ARTICLES, getExportArticles, getSavedSetAnalysis } from './database.js';
 import { fetchArticle } from './fetcher.js';
 import { createZoteroClient, mapZoteroItem, ZoteroWriteForbiddenError } from './zotero.js';
 import { runExportChunk, buildSetNote, EXPORT_CHUNK, EXPORT_ITEM_TYPES, DEFAULT_ITEM_TYPE, NOTE_TAG } from './zoteroexport.js';
@@ -296,6 +296,12 @@ app.post('/api/articles', async (c) => {
     if (note !== undefined && note.length > NOTE_MAX_LENGTH) {
       return json({ error: `Note is too long (max ${NOTE_MAX_LENGTH} characters)` }, 400);
     }
+    // Optional status at save time ("Already read" → 'read'). Absent means
+    // unread for a new article and no change for one already saved.
+    const readingStatus = body.readingStatus ?? undefined;
+    if (readingStatus !== undefined && !READING_STATUSES.includes(readingStatus)) {
+      return json({ error: `Invalid readingStatus. Must be one of: ${READING_STATUSES.join(', ')}` }, 400);
+    }
 
     // Direct article creation (for vibe entries and other non-URL sources)
     if (source === 'vibe') {
@@ -333,11 +339,17 @@ app.post('/api/articles', async (c) => {
 
     const existing = await articleDb.findByUrl(url);
     if (existing) {
-      return json({ error: 'Article already exists', id: existing.id }, 409);
+      // Saving it again as "Already read" still marks it read.
+      let status = existing.reading_status || 'unread';
+      if (readingStatus && readingStatus !== status) {
+        await articleDb.updateReadingStatus(existing.id, readingStatus);
+        status = readingStatus;
+      }
+      return json({ error: 'Article already exists', id: existing.id, reading_status: status, previous_status: existing.reading_status || 'unread' }, 409);
     }
 
     const article = await fetchArticle(url);
-    const articleId = await articleDb.create({ ...article, note });
+    const articleId = await articleDb.create({ ...article, note, readingStatus });
 
     if (tags && Array.isArray(tags)) {
       for (const tag of tags) {
@@ -572,9 +584,8 @@ app.patch('/api/articles/:id/reading-status', async (c) => {
   try {
     const { articleDb } = getDb(c);
     const { status } = await c.req.json();
-    const validStatuses = ['unread', 'reading', 'read', 'reviewed'];
-    if (!validStatuses.includes(status)) {
-      return json({ error: `Invalid status. Must be one of: ${validStatuses.join(', ')}` }, 400);
+    if (!READING_STATUSES.includes(status)) {
+      return json({ error: `Invalid status. Must be one of: ${READING_STATUSES.join(', ')}` }, 400);
     }
     const id = parseInt(c.req.param('id'));
     await articleDb.updateReadingStatus(id, status);

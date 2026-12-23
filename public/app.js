@@ -380,9 +380,11 @@ async function addArticle() {
   if (!url) { input.focus(); return; }
 
   const noteInput = document.getElementById('addNoteInput');
-  if (await saveArticle(url, tagFields.add.getValues(), noteInput.value)) {
+  const readBox = document.getElementById('addAlreadyRead');
+  if (await saveArticle(url, tagFields.add.getValues(), noteInput.value, { read: readBox.checked })) {
     input.value = '';
     noteInput.value = '';
+    readBox.checked = false;
     tagFields.add.clear();
   }
 }
@@ -390,15 +392,16 @@ async function addArticle() {
 // POST a link with tags and (optionally) your take. Returns true when the
 // link is in the library afterwards — including when it was already there, in
 // which case the tags and note are added to the existing entry rather than
-// dropped.
-async function saveArticle(url, tags, note = '') {
+// dropped. read: "Already read" — saved straight to the Read view (an
+// existing entry is marked read too, by the server).
+async function saveArticle(url, tags, note = '', { read = false } = {}) {
   note = (note || '').trim();
   try {
     showToast('Saving…');
     const response = await authFetch('/api/articles', {
       method: 'POST',
       headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify({ url, tags, note: note || undefined })
+      body: JSON.stringify({ url, tags, note: note || undefined, readingStatus: read ? 'read' : undefined })
     });
 
     if (response.status === 409) {
@@ -415,9 +418,11 @@ async function saveArticle(url, tags, note = '') {
         added.push('tags');
       }
       if (id && note && await appendNote(id, note)) added.push('your take');
-      showToast(added.length
-        ? `Already in your library. Added ${added.join(' and ')}.`
-        : 'Already in your library', { saved: added.length > 0 });
+      // The server already marked it read when asked to ("Already read").
+      const parts = [added.length ? `Added ${added.join(' and ')}` : '', read ? 'Marked it read' : ''].filter(Boolean);
+      showToast(parts.length
+        ? `Already in your library. ${parts.join(' · ')}.`
+        : 'Already in your library', { saved: parts.length > 0 });
       loadArticles();
       loadTags();
       return true;
@@ -428,7 +433,7 @@ async function saveArticle(url, tags, note = '') {
       throw new Error(error.error || `server answered ${response.status}`);
     }
 
-    showToast('Saved', { saved: true });
+    showToast(read ? 'Saved to Read' : 'Saved to My list', { saved: true });
     loadArticles();
     loadTags();
     return true;
@@ -444,6 +449,7 @@ function openSaveSheet() {
   closeSidebar();
   document.getElementById('sheetUrl').value = '';
   document.getElementById('sheetNote').value = '';
+  document.getElementById('sheetAlreadyRead').checked = false;
   tagFields.sheet.clear();
   document.getElementById('saveSheet').classList.remove('hidden');
   document.getElementById('sheetUrl').focus();
@@ -485,7 +491,8 @@ async function saveFromSheet() {
   btn.disabled = true;
   btn.textContent = 'Saving…';
   try {
-    if (await saveArticle(url, tagFields.sheet.getValues(), document.getElementById('sheetNote').value)) closeSaveSheet();
+    const read = document.getElementById('sheetAlreadyRead').checked;
+    if (await saveArticle(url, tagFields.sheet.getValues(), document.getElementById('sheetNote').value, { read })) closeSaveSheet();
   } finally {
     btn.disabled = false;
     btn.textContent = 'Save';

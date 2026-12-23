@@ -1,7 +1,7 @@
 {
   "manifest_version": 2,
   "name": "Keeper",
-  "version": "1.1.0",
+  "version": "1.2.0",
   "description": "Save articles to your personal Keeper library",
   "icons": {
     "48": "icon.png",

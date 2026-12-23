@@ -74,7 +74,9 @@ searchable place.
 
 **Everywhere**
 - Phone layout with a bottom bar, a save sheet with one-tap paste, and a
-  save page that saves first and lets you tag afterwards
+  save page that saves first and lets you tag afterwards; tick **Already read**
+  when saving (save page, sidebar form, save sheet or extension) to file a link
+  straight under Read
 - Tag suggestions as you type, a "did you mean" check for near-misspellings,
   and **Tidy tags** to merge existing duplicates (case, hyphens, typos)
 - PWA with Android share-target support (see [EXTENSIONS.md](EXTENSIONS.md)

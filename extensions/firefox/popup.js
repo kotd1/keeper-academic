@@ -37,6 +37,9 @@ function showStatus(message, type) {
 document.getElementById('saveBtn').addEventListener('click', async () => {
   const tagsInput = document.getElementById('tags').value.trim();
   const tags = tagsInput ? tagsInput.split(',').map(t => t.trim()).filter(t => t) : [];
+  // "Already read": saved straight to the Read view (an article that is
+  // already saved is marked read too).
+  const read = document.getElementById('alreadyRead').checked;
 
   const serverUrl = await getServerUrl();
   const authToken = await getAuthToken();
@@ -54,12 +57,13 @@ document.getElementById('saveBtn').addEventListener('click', async () => {
       headers,
       body: JSON.stringify({
         url: currentTab.url,
-        tags
+        tags,
+        ...(read ? { readingStatus: 'read' } : {})
       })
     });
 
     if (response.status === 409) {
-      showStatus('Article already exists', 'error');
+      showStatus(read ? 'Already in Keeper — marked read' : 'Article already exists', read ? 'success' : 'error');
       return;
     }
 
@@ -68,8 +72,9 @@ document.getElementById('saveBtn').addEventListener('click', async () => {
       throw new Error(error.error || 'Failed to save');
     }
 
-    showStatus('Saved successfully!', 'success');
+    showStatus(read ? 'Saved to Read' : 'Saved to My list', 'success');
     document.getElementById('tags').value = '';
+    document.getElementById('alreadyRead').checked = false;
 
     // Close popup after success
     setTimeout(() => {

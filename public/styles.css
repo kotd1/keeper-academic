@@ -1658,3 +1658,28 @@ textarea {
 @media (pointer: coarse), (max-width: 768px) {
   #selectModeBtn { display: none; }
 }
+
+/* "Already read" at save time: a checkbox drawn as a chip; light blue when on.
+   Used on the save page, the save sheet and the sidebar's add form. */
+.read-toggle {
+  position: relative;
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  min-height: 36px;
+  padding: 4px 14px 4px 10px;
+  border: 1px solid var(--rule-strong);
+  border-radius: 999px;
+  background: var(--surface);
+  font-size: var(--fs-sm);
+  color: var(--ink);
+  cursor: pointer;
+  -webkit-user-select: none;
+  user-select: none;
+}
+.read-toggle input { position: absolute; opacity: 0; width: 1px; height: 1px; margin: 0; pointer-events: none; }
+.read-toggle .icon { width: 18px; height: 18px; opacity: 0.35; }
+.read-toggle:has(input:checked) { background: var(--hl); border-color: var(--hl-mark); color: var(--hl-text); font-weight: 600; }
+.read-toggle:has(input:checked) .icon { opacity: 1; }
+.read-toggle:has(input:focus-visible) { outline: 2px solid var(--hl-mark); outline-offset: 2px; }
+.add-article .read-toggle { align-self: flex-start; margin-top: 8px; min-height: 32px; }

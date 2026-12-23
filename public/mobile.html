@@ -119,6 +119,9 @@
         <label class="field-label" for="note">Your take <span class="field-optional">optional</span></label>
         <textarea id="note" dir="auto" class="note-input" rows="4" placeholder="A few sentences on what you make of it"></textarea>
       </div>
+      <div class="tags-block" style="margin-top:16px;">
+        <label class="read-toggle"><input type="checkbox" id="alreadyRead" /><svg class="icon" viewBox="0 0 24 24" aria-hidden="true"><path d="M4.5 12.5l5 5L19.5 7"/></svg>Already read</label>
+      </div>
     </section>
 
     <div class="actions" id="actions" hidden>
@@ -148,6 +151,7 @@
     let currentUrl = '';
     let appliedTags = new Set();
     let appliedNote = '';
+    let statusPromise = Promise.resolve(); // "Already read" changes, in order
 
     function api(path, options = {}) {
       options.headers = Object.assign({ 'Authorization': `Bearer ${token()}` }, options.headers || {});
@@ -206,6 +210,7 @@
       appliedTags = new Set();
       appliedNote = '';
       $('note').value = '';
+      $('alreadyRead').checked = false;
       $('pickStep').hidden = false;
       $('tagStep').hidden = true;
       $('actions').hidden = true;
@@ -220,6 +225,8 @@
       appliedTags = new Set();
       appliedNote = '';
       $('note').value = '';
+      $('alreadyRead').checked = false; // off by default, every time
+      statusPromise = Promise.resolve();
       tagField.clear();
       $('applied').hidden = true;
       $('pickStep').hidden = true;
@@ -242,15 +249,15 @@
           body: JSON.stringify({ url, tags: [] })
         });
         const body = await res.json().catch(() => ({}));
-        if (res.status === 409) return { id: body.id, created: false };
+        if (res.status === 409) return { id: body.id, created: false, previousStatus: body.previous_status || body.reading_status || 'unread' };
         if (!res.ok) throw new Error(body.error || `The server answered ${res.status}.`);
-        return { id: body.id, created: true, title: body.title };
+        return { id: body.id, created: true, title: body.title, previousStatus: 'unread' };
       })();
 
       savePromise.then(result => {
         saved = result;
         state.className = 'saved-state is-saved';
-        state.textContent = result.created ? 'Saved' : 'Already in your library';
+        state.textContent = savedLabel(result);
         if (result.title) $('savedTitle').textContent = result.title;
         $('undoBtn').hidden = !result.created;
       }).catch(err => {
@@ -262,12 +269,39 @@
       });
     }
 
+    function savedLabel(result) {
+      const read = $('alreadyRead').checked;
+      if (result.created) return read ? 'Saved to Read' : 'Saved';
+      return read ? 'Already in your library · marked read' : 'Already in your library';
+    }
+
+    // "Already read": the article is saved on arrival, so the toggle changes
+    // the saved article's status straight away. Off again restores what it
+    // was (unread for a new save). Changes run in order, after the save.
+    $('alreadyRead').addEventListener('change', () => {
+      const on = $('alreadyRead').checked;
+      statusPromise = statusPromise.then(async () => {
+        let result;
+        try { result = await savePromise; } catch { return; }
+        if (!result || !result.id) return;
+        const status = on ? 'read' : (result.previousStatus || 'unread');
+        const res = await api(`/api/articles/${result.id}/reading-status`, {
+          method: 'PATCH',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify({ status })
+        });
+        if (!res.ok) { toast('Could not change the reading status.'); return; }
+        if (saved === result) $('savedState').textContent = savedLabel(result);
+      }).catch(() => {});
+    });
+
     // Always waits for the save itself: closing the page mid-request can
     // cancel the Worker before the article is stored.
     async function applyTags() {
       let result;
       try { result = await savePromise; } catch { return false; }
       if (!result || !result.id) return false;
+      await statusPromise;
       if (!(await applyNote(result))) return false;
       const wanted = tagField.getValues().filter(t => !appliedTags.has(t));
       if (!wanted.length) return true;
