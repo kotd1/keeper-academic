@@ -580,6 +580,30 @@ app.put('/api/articles/:id/insights', async (c) => {
 
 // --- Reading status ---
 
+// One status for many articles (the selection bar's Mark as read / unread).
+// { ids, status } → { status, previous: { id: status } } — previous lets the
+// client undo. Must be registered before the /api/articles/:id routes.
+const BATCH_STATUS_MAX = 500;
+app.post('/api/articles/reading-status', async (c) => {
+  try {
+    const { articleDb } = getDb(c);
+    const body = await c.req.json().catch(() => ({}));
+    const { status } = body;
+    if (!READING_STATUSES.includes(status)) {
+      return json({ error: `Invalid status. Must be one of: ${READING_STATUSES.join(', ')}` }, 400);
+    }
+    const ids = Array.isArray(body.ids)
+      ? [...new Set(body.ids.filter(n => Number.isInteger(n) && n > 0))]
+      : [];
+    if (!ids.length) return json({ error: 'ids must be a list of article ids' }, 400);
+    if (ids.length > BATCH_STATUS_MAX) return json({ error: `At most ${BATCH_STATUS_MAX} articles` }, 400);
+    const previous = await articleDb.updateReadingStatusMany(ids, status);
+    return json({ status, previous });
+  } catch (error) {
+    return errorResponse(error);
+  }
+});
+
 app.patch('/api/articles/:id/reading-status', async (c) => {
   try {
     const { articleDb } = getDb(c);

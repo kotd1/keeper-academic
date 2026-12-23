@@ -123,3 +123,50 @@ test('a duplicate save without readingStatus leaves the existing status alone', 
   assert.equal((await res.json()).reading_status, 'reviewed');
   assert.equal((await articleDb.findById(id)).reading_status, 'reviewed');
 });
+
+// --- Batch status (the selection bar's Mark as read / Mark unread) ---
+
+const batch = (body) => new Request('https://keeper.example.com/api/articles/reading-status', {
+  method: 'POST',
+  headers: { Authorization: `Bearer ${TOKEN}`, 'CF-Connecting-IP': '198.51.100.42', 'Content-Type': 'application/json' },
+  body: JSON.stringify(body)
+});
+
+test('batch status marks many articles and returns their previous statuses for Undo', { skip }, async () => {
+  const { env, articleDb } = setup();
+  const a = await articleDb.create({ url: 'https://b.example/1', title: 'A' });
+  const b = await articleDb.create({ url: 'https://b.example/2', title: 'B', readingStatus: 'reading' });
+  const res = await app.fetch(batch({ ids: [a, b, a, 99999], status: 'read' }), env);
+  assert.equal(res.status, 200);
+  const body = await res.json();
+  assert.equal(body.status, 'read');
+  assert.deepEqual(body.previous, { [a]: 'unread', [b]: 'reading' }, 'only existing ids, once each');
+  assert.equal((await articleDb.findById(a)).reading_status, 'read');
+  assert.equal((await articleDb.findById(b)).reading_status, 'read');
+  assert.ok((await articleDb.findById(b)).reading_status_updated_at > 0);
+
+  // Undo: one request per earlier status puts each back.
+  await app.fetch(batch({ ids: [a], status: 'unread' }), env);
+  await app.fetch(batch({ ids: [b], status: 'reading' }), env);
+  assert.equal((await articleDb.findById(a)).reading_status, 'unread');
+  assert.equal((await articleDb.findById(b)).reading_status, 'reading');
+});
+
+test('batch status works past D1’s 100-parameter limit', { skip }, async () => {
+  const { env, articleDb } = setup();
+  const ids = [];
+  for (let i = 0; i < 205; i++) ids.push(await articleDb.create({ url: `https://b.example/many/${i}`, title: `T${i}` }));
+  const res = await app.fetch(batch({ ids, status: 'read' }), env);
+  assert.equal(res.status, 200);
+  assert.equal(Object.keys((await res.json()).previous).length, 205);
+  assert.equal((await articleDb.findById(ids[204])).reading_status, 'read');
+});
+
+test('batch status refuses a bad status, no ids, or too many', { skip }, async () => {
+  const { env } = setup();
+  assert.equal((await app.fetch(batch({ ids: [1], status: 'done' }), env)).status, 400);
+  assert.equal((await app.fetch(batch({ ids: [], status: 'read' }), env)).status, 400);
+  assert.equal((await app.fetch(batch({ ids: 'x', status: 'read' }), env)).status, 400);
+  const tooMany = Array.from({ length: 501 }, (_, i) => i + 1);
+  assert.equal((await app.fetch(batch({ ids: tooMany, status: 'read' }), env)).status, 400);
+});

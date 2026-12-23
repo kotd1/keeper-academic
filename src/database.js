@@ -347,6 +347,26 @@ export function createArticleDb(db) {
       ).bind(status, now, now, id).run();
     },
 
+    // Set one status on many articles. Returns { id: previous status } for
+    // the ids that exist, so the caller can undo. Chunked: D1 allows at most
+    // 100 bound parameters per statement.
+    async updateReadingStatusMany(ids, status) {
+      const previous = {};
+      const now = Date.now();
+      for (let i = 0; i < ids.length; i += 90) {
+        const chunk = ids.slice(i, i + 90);
+        const marks = chunk.map(() => '?').join(', ');
+        const rows = await db.prepare(
+          `SELECT id, reading_status FROM articles WHERE id IN (${marks})`
+        ).bind(...chunk).all();
+        for (const row of rows.results) previous[row.id] = row.reading_status || 'unread';
+        await db.prepare(
+          `UPDATE articles SET reading_status = ?, reading_status_updated_at = ?, updated_at = ? WHERE id IN (${marks})`
+        ).bind(status, now, now, ...chunk).run();
+      }
+      return previous;
+    },
+
     async delete(id) {
       // Manual FTS sync (replaces DELETE trigger). Order already correct here:
       // the FTS row goes first, while the content row it reads still exists.

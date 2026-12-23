@@ -590,7 +590,8 @@ textarea {
   font-size: var(--fs-sm);
 }
 .selection-bar[hidden] { display: none; }
-.selection-bar #selectionCount { margin-right: auto; color: var(--ink-soft); }
+.selection-bar #selectionCount { margin-inline-end: auto; color: var(--ink-soft); }
+.selection-actions { display: flex; align-items: center; gap: 8px; }
 
 .set-analysis h2 { font-family: var(--serif); font-size: var(--fs-md); font-weight: 650; margin: 16px 0 4px; }
 .set-analysis h3 { font-size: var(--fs-sm); font-weight: 600; margin: 10px 0 2px; }
@@ -1466,10 +1467,12 @@ textarea {
     z-index: 60;
     padding: 10px 16px;
     box-shadow: 0 -4px 16px rgba(15, 22, 40, 0.12);
-    /* Four buttons do not fit beside the count on a phone: wrap to a second row. */
+    /* Phones: "N selected · Clear" on the first row, the actions on the second. */
     flex-wrap: wrap;
     row-gap: 8px;
   }
+  .selection-actions { flex: 1 0 100%; }
+  .selection-actions .btn { flex: 1 1 0; min-width: 0; padding-inline: 6px; white-space: nowrap; }
   .articles-list.selecting { padding-bottom: calc(var(--bottom-bar-h) + 136px + env(safe-area-inset-bottom)); }
 
   .toolbar {

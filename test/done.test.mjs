@@ -105,7 +105,7 @@ test('Done view is labelled Read; finish/close buttons still say Done', () => {
   assert.match(html, /data-view="done">\s*<span class="nav-label">Read<\/span>/);
   assert.match(html, /data-view="done"><svg class="icon"><use href="#i-done"\/><\/svg><span>Read<\/span>/);
   assert.match(app, /done: 'Read'/);
-  assert.match(html, /id="selectionDoneBtn">Done</);
+  assert.doesNotMatch(html, /selectionDoneBtn/, 'select mode has no Done button: Clear, Esc, back and batch actions leave it');
   assert.match(html, /id="tidyCloseBtn" class="btn btn-secondary">Done</);
   assert.match(mobile, /id="doneBtn" type="button">Done</);
   assert.doesNotMatch(html, />Done<\/span>/);

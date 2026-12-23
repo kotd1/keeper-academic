@@ -129,10 +129,12 @@
 
       <div id="selectionBar" class="selection-bar" hidden>
         <span id="selectionCount" role="status" aria-live="polite"></span>
-        <button type="button" class="link-btn" id="selectionClearBtn">Clear</button>
-        <button type="button" class="btn btn-secondary btn-small" id="selectionDoneBtn">Done</button>
-        <button type="button" class="btn btn-secondary btn-small" id="selectionZoteroBtn">Send to Zotero</button>
-        <button type="button" class="btn btn-primary btn-small" id="selectionAnalyseBtn">Analyse</button>
+        <button type="button" class="link-btn" id="selectionClearBtn" title="Clear the selection and stop selecting">Clear</button>
+        <div class="selection-actions">
+          <button type="button" class="btn btn-secondary btn-small" id="selectionReadBtn">Mark as read</button>
+          <button type="button" class="btn btn-primary btn-small" id="selectionAnalyseBtn">Analyse</button>
+          <button type="button" class="btn btn-secondary btn-small" id="selectionZoteroBtn">Send to Zotero</button>
+        </div>
       </div>
     </main>
 

@@ -169,6 +169,7 @@ function initEventListeners() {
     const open = [...document.querySelectorAll('.modal:not(.hidden)')].pop();
     if (open) { open.classList.add('hidden'); return; }
     if (!document.getElementById('readerPanel').classList.contains('hidden')) { closeReader(); return; }
+    if (selectMode) { setSelectMode(false); return; }
     closeSidebar();
   });
   // Only for the short sheets: a stray tap must not throw away a Range Vibe
@@ -247,7 +248,7 @@ function initEventListeners() {
     if (claudeSet) openZoteroExport({ ids: claudeSet.ids, tag: claudeSet.tag, label: claudeSet.label });
   });
   document.getElementById('selectionZoteroBtn').addEventListener('click', () => {
-    if (selectedIds.size) openZoteroExport({ ids: [...selectedIds], label: `${selectedIds.size} selected articles` });
+    if (selectedIds.size) openZoteroExport({ ids: [...selectedIds], label: `${selectedIds.size} selected articles`, fromSelection: true });
   });
   document.getElementById('zxSendBtn').addEventListener('click', runZoteroExport);
   // No saved text: paste it in the reader; the Claude export asks first.
@@ -353,13 +354,20 @@ function initEventListeners() {
   // Select articles and analyse them together (or a whole tag)
   document.getElementById('selectModeBtn').addEventListener('click', () => setSelectMode(!selectMode));
   initCardGestures();
-  document.getElementById('selectionDoneBtn').addEventListener('click', () => setSelectMode(false));
-  document.getElementById('selectionClearBtn').addEventListener('click', () => {
-    selectedIds.clear();
-    renderSelection();
-  });
+  // Leaving select mode: Clear, deselecting the last card, Esc, the back
+  // gesture, or finishing a batch action. There is no separate Done button.
+  document.getElementById('selectionClearBtn').addEventListener('click', () => setSelectMode(false));
+  document.getElementById('selectionReadBtn').addEventListener('click', markSelectionRead);
   document.getElementById('selectionAnalyseBtn').addEventListener('click', () => {
-    analyseSet({ ids: [...selectedIds], label: `${selectedIds.size} selected articles` });
+    const ids = [...selectedIds];
+    analyseSet({ ids, label: `${ids.length} selected articles` });
+    setSelectMode(false); // the Analyse window has the set now
+  });
+  // Select mode is a history entry, so Android's back gesture (or the
+  // browser's Back) leaves it instead of leaving the page.
+  if (history.state && history.state.keeperSelect) history.replaceState(null, '');
+  window.addEventListener('popstate', () => {
+    if (selectMode) setSelectMode(false, { fromHistory: true });
   });
   document.getElementById('setCloseBtn').addEventListener('click', closeSetModal);
   document.getElementById('setSaveBtn').addEventListener('click', saveSetAnalysis);
@@ -633,6 +641,9 @@ function renderArticles(articles) {
       ` : `<div class="article-tags"><button class="add-tag-btn" onclick="openTagModal(${article.id})">+ Tag</button></div>`}
     </div>
   `;}).join('');
+
+  // The selection bar's labels depend on the view ("Mark unread" in Read).
+  if (selectMode) renderSelection();
 
   // Add click listeners to cards. In select mode a click picks the card.
   document.querySelectorAll('.article-card').forEach(card => {
@@ -2360,7 +2371,10 @@ let selectMode = false;
 const selectedIds = new Set();
 let lastSetAnalysis = null; // { label, tag, data, articles }
 
-function setSelectMode(on) {
+// fromHistory: called from popstate (the entry is already gone). Otherwise
+// leaving select mode also removes the history entry entering it pushed.
+function setSelectMode(on, { fromHistory = false } = {}) {
+  const was = selectMode;
   selectMode = on;
   if (!on) selectedIds.clear();
   const btn = document.getElementById('selectModeBtn');
@@ -2369,15 +2383,74 @@ function setSelectMode(on) {
   btn.textContent = on ? 'Selecting…' : 'Select';
   document.getElementById('articlesList').classList.toggle('selecting', on);
   if (on) closeReader();
+  if (on && !was) history.pushState({ keeperSelect: true }, '');
+  if (!on && was && !fromHistory && history.state && history.state.keeperSelect) history.back();
   renderSelection();
 }
 
 function toggleSelected(id, card) {
-  if (selectedIds.has(id)) selectedIds.delete(id);
-  else selectedIds.add(id);
+  if (selectedIds.has(id)) {
+    selectedIds.delete(id);
+    // Deselecting the last card ends select mode.
+    if (!selectedIds.size) { setSelectMode(false); return; }
+  } else {
+    selectedIds.add(id);
+  }
   card.classList.toggle('selected', selectedIds.has(id));
   card.querySelector('.card-select').checked = selectedIds.has(id);
   renderSelection();
+}
+
+// Batch Mark as read — or Mark unread in the Read view. One request; the
+// server returns each article's previous status, which Undo puts back.
+async function markSelectionRead() {
+  const ids = [...selectedIds];
+  if (!ids.length) return;
+  const unread = currentView === 'done';
+  const status = unread ? 'unread' : 'read';
+  const btn = document.getElementById('selectionReadBtn');
+  btn.disabled = true;
+  let previous;
+  try {
+    previous = await postStatuses(ids, status);
+  } catch (error) {
+    showToast("Couldn't change the reading status: " + error.message);
+    btn.disabled = false;
+    return;
+  }
+  btn.disabled = false;
+  setSelectMode(false);
+  refreshList();
+  updateCounts();
+  const n = ids.length;
+  showToast(unread ? `Marked ${n === 1 ? 'one article' : `${n} articles`} unread` : `Marked ${n === 1 ? 'one article' : `${n} articles`} as read`, {
+    action: {
+      label: 'Undo',
+      async run() {
+        // Put each article back: one request per earlier status.
+        const byStatus = {};
+        for (const [id, s] of Object.entries(previous)) (byStatus[s] = byStatus[s] || []).push(Number(id));
+        try {
+          for (const [s, list] of Object.entries(byStatus)) await postStatuses(list, s);
+        } catch (error) {
+          showToast("Couldn't undo: " + error.message);
+        }
+        refreshList();
+        updateCounts();
+      }
+    }
+  });
+}
+
+async function postStatuses(ids, status) {
+  const res = await authFetch('/api/articles/reading-status', {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify({ ids, status })
+  });
+  const body = await res.json().catch(() => ({}));
+  if (!res.ok) throw new Error(body.error || `server answered ${res.status}`);
+  return body.previous || {};
 }
 
 function renderSelection() {
@@ -2389,7 +2462,11 @@ function renderSelection() {
     : 'Tap articles to select them';
   document.getElementById('selectionAnalyseBtn').disabled = n < 2;
   document.getElementById('selectionZoteroBtn').disabled = n < 1;
-  document.getElementById('selectionClearBtn').hidden = n === 0;
+  const readBtn = document.getElementById('selectionReadBtn');
+  readBtn.disabled = n < 1;
+  readBtn.textContent = currentView === 'done' ? 'Mark unread' : 'Mark as read';
+  // Clear is always there: with nothing selected it is the way out.
+  document.getElementById('selectionClearBtn').textContent = n ? 'Clear' : 'Cancel';
   document.querySelectorAll('.article-card').forEach(card => {
     const on = selectedIds.has(parseInt(card.dataset.id));
     card.classList.toggle('selected', on);
@@ -2600,8 +2677,8 @@ function zxKeyProblemHtml(preview) {
   return `<p><strong>${why}</strong> Sending needs a key with <em>Allow write access</em> and <em>Allow notes access</em>. Edit your key (or make a new one) at ${link}, then save it in Zotero settings.</p>`;
 }
 
-async function openZoteroExport({ ids, tag, label }) {
-  zx = { ids: ids || null, tag: tag || null, label, preview: null, running: false, cancelled: false };
+async function openZoteroExport({ ids, tag, label, fromSelection = false }) {
+  zx = { ids: ids || null, tag: tag || null, label, preview: null, running: false, cancelled: false, fromSelection };
   const modal = document.getElementById('zoteroExportModal');
   document.getElementById('zxTitle').textContent = `Send ${label} to Zotero`;
   document.getElementById('zxForm').hidden = false;
@@ -2742,6 +2819,8 @@ async function runZoteroExport() {
   }
 
   renderZoteroReport({ name, collection, results, fatal, setNote, cancelled: zx.cancelled });
+  // Sent from the selection bar: the batch is done, so is selecting.
+  if (zx.fromSelection && selectMode) setSelectMode(false);
   loadArticles();
 }
 
