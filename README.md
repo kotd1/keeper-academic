@@ -18,7 +18,8 @@ searchable place.
   distraction-free reader
 - Full-text search across titles, content, authors and sources (SQLite FTS5)
 - Tags, favourites, and reading status (unread / reading / read / reviewed);
-  finished articles move from My list to Done
+  read articles move from My list to Read. On a phone, swipe a card right to
+  mark it read, left to delete it (with Undo), or long-press to select
 - **Notes ("Your take")**: write a few sentences of your own on any saved
   link — when saving, on the phone save page, or later in the reader. Notes
   show on the card, are searchable, and collect in the **Notes** view

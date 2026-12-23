@@ -60,7 +60,7 @@
           <span class="count" id="favCount">0</span>
         </a>
         <a href="#" class="nav-item" data-view="done">
-          <span class="nav-label">Done</span>
+          <span class="nav-label">Read</span>
           <span class="count" id="doneCount">0</span>
         </a>
         <a href="#" class="nav-item" data-view="notes">
@@ -116,7 +116,7 @@
         <div class="search-box">
           <input type="search" id="searchInput" dir="auto" placeholder="Search your library" aria-label="Search your library" />
         </div>
-        <button class="btn btn-secondary btn-small select-toggle" id="selectModeBtn" type="button" aria-pressed="false" title="Pick articles to analyse together">Select</button>
+        <button class="btn btn-secondary btn-small select-toggle" id="selectModeBtn" type="button" aria-pressed="false" title="Pick articles to analyse together (or Ctrl/⌘-click an article)">Select</button>
         <div class="view-toggle" role="group" aria-label="Layout">
           <button class="view-btn active" data-layout="list">List</button>
           <button class="view-btn" data-layout="grid">Grid</button>
@@ -146,7 +146,7 @@
             <option value="reviewed">Reviewed</option>
           </select>
           <button id="favoriteBtn" class="btn-icon" aria-label="Favourite" aria-pressed="false"><svg class="icon"><use href="#i-star"/></svg></button>
-          <button id="doneBtn" class="btn-icon" aria-label="Mark as done"><svg class="icon"><use href="#i-done"/></svg></button>
+          <button id="doneBtn" class="btn-icon" aria-label="Mark as read"><svg class="icon"><use href="#i-done"/></svg></button>
           <a id="originalLink" class="btn-icon" aria-label="Open original" target="_blank" rel="noopener noreferrer"><svg class="icon"><use href="#i-external"/></svg></a>
           <button id="deleteBtn" class="btn-icon btn-danger-icon" aria-label="Delete"><svg class="icon"><use href="#i-trash"/></svg></button>
         </div>
@@ -241,7 +241,7 @@
       <button class="bottom-item active" data-view="unread"><svg class="icon"><use href="#i-lines"/></svg><span>List</span></button>
       <button class="bottom-item" data-view="favorites"><svg class="icon"><use href="#i-star"/></svg><span>Favourites</span></button>
       <button class="bottom-save" id="bottomSaveBtn" aria-label="Save a link"><svg class="icon"><use href="#i-plus"/></svg></button>
-      <button class="bottom-item" data-view="done"><svg class="icon"><use href="#i-done"/></svg><span>Done</span></button>
+      <button class="bottom-item" data-view="done"><svg class="icon"><use href="#i-done"/></svg><span>Read</span></button>
       <button class="bottom-item" id="bottomMoreBtn"><svg class="icon"><use href="#i-more"/></svg><span>Tags &amp; more</span></button>
     </nav>
   </div>

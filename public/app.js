@@ -17,7 +17,7 @@ const ICONS = {
 // leave My list for the Done view. Mirrors DONE_STATUSES in src/database.js.
 const DONE_STATUSES = ['read', 'reviewed'];
 const isDone = (article) => DONE_STATUSES.includes(article.reading_status);
-const doneLabel = (done) => done ? 'Move back to My list' : 'Mark as done';
+const doneLabel = (done) => done ? 'Move back to My list' : 'Mark as read';
 
 // --- Auth helpers ---
 function getToken() {
@@ -506,7 +506,7 @@ function setView(view) {
   renderTagList();
 }
 
-const VIEW_NAMES = { unread: 'My list', favorites: 'Favourites', done: 'Done', notes: 'Notes' };
+const VIEW_NAMES = { unread: 'My list', favorites: 'Favourites', done: 'Read', notes: 'Notes' };
 
 function renderActiveFilter() {
   const bar = document.getElementById('activeFilter');
@@ -630,6 +630,15 @@ function renderArticles(articles) {
   // Add click listeners to cards. In select mode a click picks the card.
   document.querySelectorAll('.article-card').forEach(card => {
     card.addEventListener('click', (e) => {
+      // Desktop: Ctrl/Cmd+click starts select mode with this card selected
+      // (on touch screens a long-press does this; see swipe.js).
+      if (!selectMode && (e.ctrlKey || e.metaKey) && !e.target.closest('button') && !e.target.closest('.tag')) {
+        e.preventDefault();
+        setSelectMode(true);
+        selectedIds.add(parseInt(card.dataset.id, 10));
+        renderSelection();
+        return;
+      }
       if (selectMode) {
         if (e.target.closest('button') && !e.target.closest('.card-select')) return;
         toggleSelected(parseInt(card.dataset.id), card);
@@ -654,7 +663,7 @@ function emptyStateHtml() {
     action = '';
   } else if (currentTag) {
     title = 'Nothing here';
-    text = `No ${currentView === 'done' ? 'finished ' : ''}articles are tagged “${escapeHtml(currentTag)}”${currentSource ? ' from this source' : ''}.`;
+    text = `No ${currentView === 'done' ? 'read ' : ''}articles are tagged “${escapeHtml(currentTag)}”${currentSource ? ' from this source' : ''}.`;
     action = `<button class="btn btn-secondary" onclick="filterByTag('${escapeJsAttr(currentTag)}')">Show all articles</button>`;
   } else if (currentView === 'notes') {
     title = 'No notes yet';
@@ -665,10 +674,10 @@ function emptyStateHtml() {
     action = '';
   } else if (currentView === 'unread' && !currentSource && libraryCounts && libraryCounts.done > 0) {
     title = 'All caught up';
-    text = `Nothing left in My list. ${libraryCounts.done === 1 ? 'One article is' : `${libraryCounts.done} articles are`} in Done.`;
+    text = `Nothing left in My list. ${libraryCounts.done === 1 ? 'One article is' : `${libraryCounts.done} articles are`} in Read.`;
   } else if (currentView === 'done') {
-    title = 'Nothing finished yet';
-    text = 'Mark an article as done — or set it to Read or Reviewed — and it moves here, out of My list.';
+    title = 'Nothing read yet';
+    text = 'Mark an article as read (the ✓, or swipe right on a phone) — or set it to Reviewed — and it moves here, out of My list.';
     action = '';
   } else if (currentSource) {
     title = 'Nothing from this source';
@@ -2204,7 +2213,7 @@ function initCardGestures() {
       if (selectMode) return null;
       const article = shownById(card);
       if (!article) return null;
-      // Right = read: not for finished articles (the Done view) or saved analyses.
+      // Right = read: not for articles already read (the Read view) or saved analyses.
       return { right: article.source !== 'vibe' && !isDone(article), left: true };
     },
     canLongPress: () => !selectMode,

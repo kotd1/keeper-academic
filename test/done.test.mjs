@@ -95,3 +95,18 @@ test('DONE_STATUSES matches the client copy in public/app.js', () => {
   assert.ok(m, 'public/app.js declares DONE_STATUSES');
   assert.deepEqual(JSON.parse(m[1].replace(/'/g, '"')), DONE_STATUSES);
 });
+
+// The view is labelled "Read" in the UI; internals keep "done" (upstream
+// merges). "Done" as finish/close stays on its buttons.
+test('Done view is labelled Read; finish/close buttons still say Done', () => {
+  const html = readFileSync(new URL('../public/index.html', import.meta.url), 'utf8');
+  const app = readFileSync(new URL('../public/app.js', import.meta.url), 'utf8');
+  const mobile = readFileSync(new URL('../public/mobile.html', import.meta.url), 'utf8');
+  assert.match(html, /data-view="done">\s*<span class="nav-label">Read<\/span>/);
+  assert.match(html, /data-view="done"><svg class="icon"><use href="#i-done"\/><\/svg><span>Read<\/span>/);
+  assert.match(app, /done: 'Read'/);
+  assert.match(html, /id="selectionDoneBtn">Done</);
+  assert.match(html, /id="tidyCloseBtn" class="btn btn-secondary">Done</);
+  assert.match(mobile, /id="doneBtn" type="button">Done</);
+  assert.doesNotMatch(html, />Done<\/span>/);
+});

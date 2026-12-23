@@ -1466,8 +1466,11 @@ textarea {
     z-index: 60;
     padding: 10px 16px;
     box-shadow: 0 -4px 16px rgba(15, 22, 40, 0.12);
+    /* Four buttons do not fit beside the count on a phone: wrap to a second row. */
+    flex-wrap: wrap;
+    row-gap: 8px;
   }
-  .articles-list.selecting { padding-bottom: calc(var(--bottom-bar-h) + 84px + env(safe-area-inset-bottom)); }
+  .articles-list.selecting { padding-bottom: calc(var(--bottom-bar-h) + 136px + env(safe-area-inset-bottom)); }
 
   .toolbar {
     padding: calc(10px + env(safe-area-inset-top)) 16px 8px;
@@ -1647,4 +1650,11 @@ textarea {
   text-underline-offset: 3px;
   cursor: pointer;
   min-height: 32px;
+}
+
+/* Touch / narrow screens: long-press a card selects (swipe.js), so the
+   Select button goes. The selection bar (with Done) still shows in select
+   mode, so there is always a way out. Desktop keeps the button. */
+@media (pointer: coarse), (max-width: 768px) {
+  #selectModeBtn { display: none; }
 }
