@@ -156,7 +156,11 @@
       </div>
       <div class="reader-content">
         <div class="reader-meta">
-          <h1 id="readerTitle"></h1>
+          <div class="reader-title-row">
+            <h1 id="readerTitle" title="Click to edit the title"></h1>
+            <button type="button" id="readerTitleEdit" class="title-edit-btn" aria-label="Edit title" title="Edit title">✎</button>
+          </div>
+          <textarea id="readerTitleInput" class="reader-title-input" dir="auto" rows="2" maxlength="300" aria-label="Title" hidden></textarea>
           <div class="reader-info">
             <span id="readerSourceBadge" class="source-badge" style="display:none;"></span>
             <span id="readerAuthor"></span>
@@ -555,6 +559,7 @@
   <script src="share.js"></script>
   <script src="ollama.js"></script>
   <script src="textstate.js"></script>
+  <script src="titles.js"></script>
   <script src="claudeprompt.js"></script>
   <script src="swipe.js"></script>
   <script src="app.js"></script>

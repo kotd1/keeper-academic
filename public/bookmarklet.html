@@ -93,7 +93,7 @@
       var code =
         "javascript:(function(){" +
           "window.open(" + JSON.stringify(origin + '/mobile.html?url=') +
-            "+encodeURIComponent(window.location.href),'_blank');" +
+            "+encodeURIComponent(window.location.href)+'&title='+encodeURIComponent(document.title),'_blank');" +
         "})();";
 
       link.setAttribute('href', code);

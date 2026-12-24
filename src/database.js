@@ -14,7 +14,7 @@ const LIST_COLUMNS = [
   'a.word_count', 'a.reading_time', 'a.favorite',
   'a.created_at', 'a.updated_at', 'a.source', 'a.zotero_key', 'a.doi',
   'a.item_type', 'a.publication', 'a.abstract', 'a.reading_status',
-  'a.reading_status_updated_at', 'a.note', 'a.note_updated_at'
+  'a.reading_status_updated_at', 'a.note', 'a.note_updated_at', 'a.text_source'
 ].join(', ');
 
 // Text pasted into an article whose site blocked the fetch. Generous: a long

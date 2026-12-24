@@ -63,6 +63,8 @@ document.getElementById('saveBtn').addEventListener('click', async () => {
       headers,
       body: JSON.stringify({
         url: currentTab.url,
+        // Used only if the site blocks Keeper's fetch (paywalled news sites).
+        ...(currentTab.title ? { titleHint: currentTab.title } : {}),
         tags,
         ...(read ? { readingStatus: 'read' } : {})
       })

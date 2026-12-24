@@ -5,6 +5,7 @@ import { Hono } from 'hono';
 import { cors } from 'hono/cors';
 import { createArticleDb, createTagDb, createInsightsDb, createSettingsDb, NOTE_MAX_LENGTH, CLAUDE_ANGLE_MAX_LENGTH, PASTED_TEXT_MAX_LENGTH, PROFILE_KEY, PROFILE_MAX_LENGTH, getArticleSet, READING_STATUSES, SET_MAX_ARTICLES, getExportArticles, getSavedSetAnalysis } from './database.js';
 import { fetchArticle } from './fetcher.js';
+import { cleanTitleHint, isMissingTitle, TITLE_MAX } from './titles.js';
 import { createZoteroClient, mapZoteroItem, ZoteroWriteForbiddenError } from './zotero.js';
 import { runExportChunk, buildSetNote, EXPORT_CHUNK, EXPORT_ITEM_TYPES, DEFAULT_ITEM_TYPE, NOTE_TAG } from './zoteroexport.js';
 import { isPublicHttpUrl, safeFetch } from './urlguard.js';
@@ -339,6 +340,11 @@ app.post('/api/articles', async (c) => {
 
     const existing = await articleDb.findByUrl(url);
     if (existing) {
+      // Shared again with a headline: fill in a title the first save lacked.
+      const hint = cleanTitleHint(body.titleHint);
+      if (hint && existing.source !== 'vibe' && isMissingTitle(existing)) {
+        await articleDb.update(existing.id, { title: hint });
+      }
       // Saving it again as "Already read" still marks it read.
       let status = existing.reading_status || 'unread';
       if (readingStatus && readingStatus !== status) {
@@ -349,6 +355,12 @@ app.post('/api/articles', async (c) => {
     }
 
     const article = await fetchArticle(url);
+    // The page's own title wins; the title the client saw (share sheet,
+    // document.title) is used only when extraction failed or found none.
+    const titleHint = cleanTitleHint(body.titleHint);
+    if (titleHint && isMissingTitle({ title: article.title, site_name: article.siteName, url })) {
+      article.title = titleHint;
+    }
     const articleId = await articleDb.create({ ...article, note, readingStatus });
 
     if (tags && Array.isArray(tags)) {
@@ -370,7 +382,14 @@ app.post('/api/articles', async (c) => {
 app.patch('/api/articles/:id', async (c) => {
   try {
     const { articleDb } = getDb(c);
-    const { title, favorite } = await c.req.json();
+    const body = await c.req.json();
+    const { favorite } = body;
+    let title;
+    if (body.title !== undefined) {
+      title = typeof body.title === 'string' ? body.title.replace(/\s+/g, ' ').trim() : '';
+      if (!title) return json({ error: 'Title cannot be empty' }, 400);
+      if (title.length > TITLE_MAX) return json({ error: `Title is too long (max ${TITLE_MAX} characters)` }, 400);
+    }
     const id = parseInt(c.req.param('id'));
     await articleDb.update(id, { title, favorite });
     const article = await articleDb.findById(id);

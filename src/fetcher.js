@@ -5,6 +5,7 @@ import { parseHTML } from 'linkedom';
 import { Readability } from '@mozilla/readability';
 import { isPublicHttpUrl, safeFetch } from './urlguard.js';
 import { escapeHtml } from './html.js';
+import { titleFromUrl } from './titles.js';
 
 export async function fetchArticle(url) {
   if (!isPublicHttpUrl(url)) {
@@ -74,12 +75,10 @@ function buildFallback(url) {
   try { parsed = new URL(url); } catch { parsed = null; }
 
   const hostname = parsed ? parsed.hostname : '';
-  // Try to extract a readable title from the URL path
-  const pathParts = parsed ? parsed.pathname.split('/').filter(Boolean) : [];
-  const slug = pathParts[pathParts.length - 1] || '';
-  const title = slug
-    ? slug.replace(/[-_]/g, ' ').replace(/\.html?$/, '').replace(/\b\w/g, c => c.toUpperCase())
-    : (hostname || 'Untitled');
+  // A readable title from the URL path, skipping ID slugs (Haaretz-style
+  // 0000019d-fe4d-…) and section names; else the site name. The save route
+  // prefers the title the client sent (titleHint) whenever there is one.
+  const { title } = titleFromUrl(url);
 
   // Only offer a clickable link for a public http(s) URL, and escape it. The
   // raw string reaches us straight from the client, so interpolating it into

@@ -883,6 +883,31 @@ textarea {
   margin-bottom: 12px;
   overflow-wrap: anywhere;
 }
+/* Editable title: click the title or the pencil. */
+.reader-title-row { display: flex; align-items: flex-start; gap: 6px; }
+.reader-title-row h1 { flex: 1; min-width: 0; cursor: text; }
+.reader-title-row h1.title-missing { color: var(--ink-soft); font-style: italic; }
+.title-edit-btn {
+  flex: none; background: none; border: 0; color: var(--ink-soft); cursor: pointer;
+  font-size: var(--fs-lg); line-height: 1; padding: 6px; border-radius: 4px; opacity: .55;
+}
+.title-edit-btn:hover, .title-edit-btn:focus-visible { opacity: 1; color: var(--ink); }
+.reader-title-input {
+  display: block; width: 100%; margin-bottom: 12px; padding: 6px 8px;
+  font-family: var(--serif); font-size: var(--fs-xl); font-weight: 600; line-height: 1.25;
+  color: var(--ink); background: var(--surface); border: 1px solid var(--rule); border-radius: 6px;
+  resize: vertical; unicode-bidi: plaintext;
+}
+.reader-title-input[hidden] { display: none; }
+/* Cards: a missing title shows the site name, muted, with "Add title". */
+.article-title.title-missing { color: var(--ink-soft); font-style: italic; font-weight: 500; }
+.add-title-btn {
+  background: none; border: 0; padding: 0; margin-inline-start: 6px; cursor: pointer;
+  font: inherit; font-size: var(--fs-xs); font-style: normal; color: var(--ink-soft);
+  text-decoration: underline dotted; text-underline-offset: 3px; vertical-align: middle;
+}
+.add-title-btn:hover { color: var(--ink); }
+.no-text-badge { font-size: var(--fs-xs); color: var(--ink-soft); font-style: italic; }
 
 .reader-info {
   display: flex;

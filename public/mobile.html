@@ -180,6 +180,12 @@
     const params = new URLSearchParams(location.search);
     const incoming = KeeperShare.extractUrl(params.get('url'), params.get('text'), params.get('title'));
     const sharedTitle = (params.get('title') || '').trim();
+    // The headline the sharing app (or the bookmarklet's document.title)
+    // handed over: the title field, else the text minus its link — often
+    // "Headline https://…". The server uses it only if the site blocks the
+    // fetch or the page has no real title, and strips " - הארץ"-style suffixes.
+    const sharedText = (params.get('text') || '').replace(/https?:\/\/\S+/gi, ' ').replace(/\s+/g, ' ').trim();
+    const titleHint = (!/^https?:\/\//i.test(sharedTitle) && sharedTitle) || sharedText;
     // Drop the query so a reload or a back-navigation does not save again.
     if (location.search) history.replaceState(null, '', location.pathname);
 
@@ -200,7 +206,7 @@
       tagField.refresh();
     }).catch(() => {});
 
-    if (incoming) startSave(incoming, sharedTitle);
+    if (incoming) startSave(incoming, sharedTitle, titleHint);
     else showPick();
 
     function showPick() {
@@ -219,7 +225,7 @@
 
     // --- Saving ------------------------------------------------------------
 
-    function startSave(url, title) {
+    function startSave(url, title, hint = '') {
       currentUrl = url;
       saved = null;
       appliedTags = new Set();
@@ -246,7 +252,7 @@
         const res = await api('/api/articles', {
           method: 'POST',
           headers: { 'Content-Type': 'application/json' },
-          body: JSON.stringify({ url, tags: [] })
+          body: JSON.stringify({ url, tags: [], ...(hint ? { titleHint: hint } : {}) })
         });
         const body = await res.json().catch(() => ({}));
         if (res.status === 409) return { id: body.id, created: false, previousStatus: body.previous_status || body.reading_status || 'unread' };

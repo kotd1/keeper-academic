@@ -162,6 +162,15 @@ function initEventListeners() {
     document.getElementById('tidyModal').classList.add('hidden');
   });
 
+  document.getElementById('readerTitle').addEventListener('click', startTitleEdit);
+  document.getElementById('readerTitleEdit').addEventListener('click', startTitleEdit);
+  const titleInput = document.getElementById('readerTitleInput');
+  titleInput.addEventListener('keydown', (e) => {
+    if (e.key === 'Enter' && !e.shiftKey && !e.isComposing) { e.preventDefault(); saveTitleEdit(); }
+    else if (e.key === 'Escape') { e.preventDefault(); cancelTitleEdit(); }
+  });
+  titleInput.addEventListener('blur', () => saveTitleEdit());
+
   // Escape closes the topmost sheet, then the reader, then the drawer.
   // A tap on the dimmed area around a modal closes it too.
   document.addEventListener('keydown', (e) => {
@@ -613,13 +622,19 @@ function renderArticles(articles) {
       ? `<span class="reading-status-badge status-${escapeHtml(article.reading_status)}">${escapeHtml(article.reading_status)}</span>`
       : '';
     const fav = article.favorite ? 'Remove from favourites' : 'Add to favourites';
+    // Blocked sites: no real title (show the site name and "Add title"), and
+    // no text (a "No text saved" badge instead of the stand-in excerpt).
+    const titleMissing = article.source !== 'vibe' && KeeperTitles.isMissingTitle(article);
+    const shownTitle = titleMissing ? (siteLabel(article) || article.title || 'Untitled') : article.title;
+    const noText = cardHasNoText(article);
+    const excerpt = KeeperText.isPlaceholderExcerpt(article.excerpt) ? (article.abstract || '') : (article.excerpt || article.abstract || '');
     const done = isDone(article);
     const doneTitle = doneLabel(done);
     return `
-    <div class="article-card${selectedIds.has(article.id) ? ' selected' : ''}" data-id="${article.id}" dir="${textDir(`${article.title} ${article.excerpt || article.abstract || ''}`)}">
-      <input type="checkbox" class="card-select" tabindex="-1" aria-label="Select “${escapeHtml(article.title)}”" ${selectedIds.has(article.id) ? 'checked' : ''} />
+    <div class="article-card${selectedIds.has(article.id) ? ' selected' : ''}" data-id="${article.id}" dir="${textDir(`${titleMissing ? '' : article.title} ${excerpt}`)}">
+      <input type="checkbox" class="card-select" tabindex="-1" aria-label="Select “${escapeHtml(shownTitle)}”" ${selectedIds.has(article.id) ? 'checked' : ''} />
       <div class="article-header">
-        <h3 class="article-title">${escapeHtml(article.title)}</h3>
+        <h3 class="article-title${titleMissing ? ' title-missing' : ''}"${titleMissing ? '' : ` dir="${textDir(article.title)}"`}>${escapeHtml(shownTitle)}${titleMissing ? `<button type="button" class="add-title-btn" onclick="editTitleFromCard(${article.id})">Add title</button>` : ''}</h3>
         <div class="article-actions">
           <button onclick="toggleFavorite(${article.id}, ${article.favorite})" class="${article.favorite ? 'active' : ''}" aria-label="${fav}" title="${fav}" aria-pressed="${article.favorite ? 'true' : 'false'}">${ICONS.star}</button>
           <button onclick="toggleDone(${article.id}, ${done})" aria-label="${doneTitle}" title="${doneTitle}">${done ? ICONS.undo : ICONS.done}</button>
@@ -629,9 +644,10 @@ function renderArticles(articles) {
         ${sourceBadge}
         ${article.site_name || article.publication ? `<span>${escapeHtml(article.site_name || article.publication)}</span>` : ''}
         ${article.reading_time ? `<span>${article.reading_time} min</span>` : ''}
+        ${noText ? '<span class="no-text-badge" title="The site blocked the download; open the article to paste its text">No text saved</span>' : ''}
         ${statusBadge}
       </div>
-      <div class="article-excerpt">${escapeHtml(truncate(article.excerpt || article.abstract || '', 200))}</div>
+      ${excerpt ? `<div class="article-excerpt">${escapeHtml(truncate(excerpt, 200))}</div>` : ''}
       ${article.note ? `<div class="article-note" dir="${textDir(article.note)}"><span class="article-note-label">Your take</span> ${escapeHtml(truncate(article.note, 240))}</div>` : ''}
       ${article.tags ? `
         <div class="article-tags">
@@ -667,6 +683,23 @@ function renderArticles(articles) {
       }
     });
   });
+}
+
+// The site's name for a card or the reader, without "www.".
+function siteLabel(article) {
+  const name = article.site_name || article.publication || '';
+  if (name) return name.replace(/^www\./, '');
+  try { return new URL(article.url).hostname.replace(/^www\./, ''); } catch { return ''; }
+}
+
+// "No text saved" on a card. The list carries no content (LIST_COLUMNS), so
+// it reads text_source, which the server sets from KeeperText.hasFullText()
+// whenever text is written; with content at hand, ask hasFullText() itself.
+// Web articles only: a Zotero paper without full text still has its abstract.
+function cardHasNoText(article) {
+  if (article.source && article.source !== 'web') return false;
+  if ('content' in article) return !KeeperText.hasFullText(article);
+  return !article.text_source;
 }
 
 // An empty list is a prompt to act, and says which filter is emptying it.
@@ -710,8 +743,7 @@ async function openReader(id) {
     const response = await authFetch(`/api/articles/${id}`);
     currentArticle = await response.json();
 
-    document.getElementById('readerTitle').textContent = currentArticle.title;
-    document.getElementById('readerTitle').dir = textDir(currentArticle.title);
+    showReaderTitle();
     document.getElementById('readerAuthor').textContent = currentArticle.author || '';
     document.getElementById('readerSite').textContent = currentArticle.site_name || currentArticle.publication || '';
     document.getElementById('readerTime').textContent = currentArticle.reading_time ? `${currentArticle.reading_time} min read` : '';
@@ -1164,6 +1196,71 @@ function closeSidebar() {
 function closeReader() {
   document.getElementById('readerPanel').classList.add('hidden');
   currentArticle = null;
+}
+
+// --- Editable title ---------------------------------------------------------
+// Click the reader's title (or its pencil) to edit; Enter or leaving the box
+// saves (PATCH /api/articles/:id, which re-indexes FTS), Esc cancels. A
+// missing title (KeeperTitles.isMissingTitle: blocked site, ID slug) shows the
+// site name, muted, until one is added.
+function showReaderTitle() {
+  const a = currentArticle;
+  const h1 = document.getElementById('readerTitle');
+  const missing = a.source !== 'vibe' && KeeperTitles.isMissingTitle(a);
+  h1.textContent = missing ? `${siteLabel(a) || 'Untitled'} — add a title` : a.title;
+  h1.classList.toggle('title-missing', missing);
+  if (missing) h1.removeAttribute('dir'); else h1.dir = textDir(a.title);
+  document.getElementById('readerTitleInput').hidden = true;
+  h1.parentElement.hidden = false;
+}
+
+function startTitleEdit() {
+  if (!currentArticle) return;
+  const input = document.getElementById('readerTitleInput');
+  const missing = KeeperTitles.isMissingTitle(currentArticle);
+  input.value = missing ? '' : currentArticle.title || '';
+  input.placeholder = 'Title';
+  document.getElementById('readerTitle').parentElement.hidden = true;
+  input.hidden = false;
+  input.focus();
+  input.select();
+}
+
+let titleSaving = false;
+async function saveTitleEdit() {
+  const input = document.getElementById('readerTitleInput');
+  if (input.hidden || titleSaving || !currentArticle) return;
+  const title = input.value.replace(/\s+/g, ' ').trim();
+  const article = currentArticle;
+  if (!title || title === article.title) { showReaderTitle(); return; }
+  titleSaving = true;
+  try {
+    const res = await authFetch(`/api/articles/${article.id}`, {
+      method: 'PATCH',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ title })
+    });
+    const body = await res.json().catch(() => ({}));
+    if (!res.ok) throw new Error(body.error || `The server answered ${res.status}.`);
+    article.title = body.title || title;
+    if (currentArticle === article) showReaderTitle();
+    refreshList();
+  } catch (err) {
+    showToast(`Couldn't save the title: ${err.message}`);
+    if (currentArticle === article) showReaderTitle();
+  } finally {
+    titleSaving = false;
+  }
+}
+
+function cancelTitleEdit() {
+  if (currentArticle) showReaderTitle();
+}
+
+// "Add title" on a card: open the reader with the title box ready.
+async function editTitleFromCard(id) {
+  await openReader(id);
+  if (currentArticle && currentArticle.id === id) startTitleEdit();
 }
 
 async function toggleFavorite(id, currentState) {
