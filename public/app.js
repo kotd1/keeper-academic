@@ -132,6 +132,9 @@ function initBackNavigation() {
     saveSheet: closeSaveSheet
   };
   const layers = [
+    // Away from My list (another view, a tag or a source filter): one entry
+    // under every other layer; hopping between views keeps that one entry.
+    { key: 'view', bottom: true, el: null, isOpen: () => !isHomeView(), close: goHome },
     { key: 'select', el: byId('articlesList'), isOpen: () => selectMode, close: () => setSelectMode(false) },
     { key: 'sidebar', el: sidebar, isOpen: () => sidebar.classList.contains('sidebar-open'), close: closeSidebar },
     { key: 'reader', el: byId('readerPanel'), isOpen: () => !byId('readerPanel').classList.contains('hidden'), close: closeReader },
@@ -142,11 +145,30 @@ function initBackNavigation() {
       close: modalClose[el.id] || (() => el.classList.add('hidden'))
     }))
   ];
-  const stack = KeeperLayers.create({ history, layers });
-  const observer = new MutationObserver(() => stack.sync());
-  for (const { el } of layers) observer.observe(el, { attributes: true, attributeFilter: ['class'] });
-  window.addEventListener('popstate', (e) => stack.onPopState(e.state));
-  stack.init();
+  backStack = KeeperLayers.create({ history, layers });
+  const observer = new MutationObserver(() => backStack.sync());
+  for (const { el } of layers) if (el) observer.observe(el, { attributes: true, attributeFilter: ['class'] });
+  window.addEventListener('popstate', (e) => backStack.onPopState(e.state));
+  backStack.init();
+}
+
+let backStack = null;
+
+// My list with no tag or source filter is home: Back from anywhere else
+// comes here, and Back from here leaves the app.
+function isHomeView() {
+  return currentView === 'unread' && !currentTag && !currentSource;
+}
+
+// Back from another view: My list, unfiltered, scrolled where it was.
+let homeScroll = 0;
+let restoreHomeScroll = false;
+let wasHome = true;
+function goHome() {
+  restoreHomeScroll = true;
+  currentSource = '';
+  document.querySelectorAll('.source-filter-btn').forEach(b => b.classList.toggle('active', b.dataset.source === ''));
+  setView('unread'); // also resets the tag and the nav / bottom bar
 }
 
 let listenersReady = false;
@@ -575,6 +597,14 @@ function renderActiveFilter() {
 
 async function loadArticles() {
   const list = document.getElementById('articlesList');
+  // Leaving home: remember the scroll, so Back can return to it. Then let
+  // the back stack see the new view (initBackNavigation).
+  const home = isHomeView();
+  const leavingHome = wasHome && !home;
+  if (leavingHome) homeScroll = list.scrollTop;
+  if (!home) restoreHomeScroll = false;
+  wasHome = home;
+  if (backStack) backStack.sync();
   list.innerHTML = '<div class="loading">Loading...</div>';
 
   try {
@@ -605,6 +635,12 @@ async function loadArticles() {
 
     renderArticles(allArticles);
     renderActiveFilter();
+    if (home && restoreHomeScroll) {
+      restoreHomeScroll = false;
+      list.scrollTop = homeScroll;
+    } else if (leavingHome) {
+      list.scrollTop = 0; // another view starts at its top
+    }
   } catch (error) {
     list.innerHTML = '<div class="error">Failed to load articles</div>';
   }

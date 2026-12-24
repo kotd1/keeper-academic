@@ -40,13 +40,15 @@ function fakeHistory() {
   return h;
 }
 
-// Layers in bottom-to-top order, like app.js registers them.
-function setup(keys = ['select', 'sidebar', 'reader', 'modal', 'zotero']) {
+// Layers in bottom-to-top order, like app.js registers them. 'view' is
+// "away from My list", always at the bottom.
+function setup(keys = ['view', 'select', 'sidebar', 'reader', 'modal', 'zotero']) {
   const history = fakeHistory();
   const open = Object.fromEntries(keys.map(k => [k, false]));
   const refuse = new Set();
   const layers = keys.map(key => ({
     key,
+    bottom: key === 'view',
     isOpen: () => open[key],
     close: () => { if (!refuse.has(key)) open[key] = false; }
   }));
@@ -192,6 +194,59 @@ test('an old select-mode entry is cleared on load', () => {
   const stack = KeeperLayers.create({ history, layers: [] });
   stack.init();
   assert.equal(history.state, null);
+});
+
+test('home → Read pushes one entry; Back returns home, then Back leaves', async () => {
+  const t = setup();
+  t.show('view');
+  assert.equal(t.history.index, 1);
+  t.stack.sync(); t.stack.sync(); // Read → Favourites → a tag: still the same entry
+  assert.equal(t.history.index, 1);
+  await t.back();
+  assert.equal(t.open.view, false);
+  assert.equal(t.history.index, 0);
+});
+
+test('layers stack on the view: Back closes the reader first, then the view', async () => {
+  const t = setup();
+  t.show('view'); t.show('reader'); t.show('modal');
+  await t.back();
+  assert.deepEqual([t.open.modal, t.open.reader, t.open.view], [false, true, true]);
+  await t.back();
+  assert.deepEqual([t.open.reader, t.open.view], [false, true]);
+  await t.back();
+  assert.equal(t.open.view, false);
+  assert.equal(t.history.index, 0);
+});
+
+test('a view opened during select mode still sits under it', async () => {
+  const t = setup();
+  t.show('select');
+  t.show('view');            // the selection survives a view change
+  assert.deepEqual([...t.stack.stack()], ['view', 'select']);
+  await t.back();
+  assert.deepEqual([t.open.select, t.open.view], [false, true]);
+  await t.back();
+  assert.equal(t.open.view, false);
+});
+
+test('choosing a view in the drawer reuses the drawer\'s entry', async () => {
+  const t = setup();
+  t.show('sidebar');
+  t.open.sidebar = false; t.open.view = true; t.stack.sync();
+  await tick();
+  assert.equal(t.history.index, 1);
+  await t.back();
+  assert.equal(t.open.view, false);
+  assert.equal(t.history.index, 0);
+});
+
+test('tapping My list closes the view and gives its entry back', async () => {
+  const t = setup();
+  t.show('view');
+  t.hide('view');
+  await tick();
+  assert.equal(t.history.index, 0);
 });
 
 test('the app registers every layer and drops its old select-mode history code', () => {

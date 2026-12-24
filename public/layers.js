@@ -34,7 +34,10 @@
     }
 
     function opened(key) {
-      stack.push(key);
+      // A `bottom` layer (the view away from My list) always sits under the
+      // others, so Back closes the reader or a modal before leaving the view.
+      // Entries carry only a depth, so inserting below is safe.
+      if (byKey.get(key).bottom) stack.unshift(key); else stack.push(key);
       if (backBy > 0) {
         // A layer just closed and its entry has not been given back yet:
         // reuse it ("close the Analyse window, open the reader").
@@ -64,14 +67,15 @@
     }
 
     // Compare every layer with the stack; push or give back entries.
-    // Declared order is bottom to top, so layers that open together stack
-    // in that order.
+    // Closes first, so "close the drawer, show Read" reuses the drawer's
+    // entry. Declared order is bottom to top, so layers that open together
+    // stack in that order.
     function sync() {
       for (const layer of layers) {
-        const open = isOpen(layer);
-        const tracked = stack.includes(layer.key);
-        if (open && !tracked) opened(layer.key);
-        else if (!open && tracked) closed(layer.key);
+        if (!isOpen(layer) && stack.includes(layer.key)) closed(layer.key);
+      }
+      for (const layer of layers) {
+        if (isOpen(layer) && !stack.includes(layer.key)) opened(layer.key);
       }
     }
 
