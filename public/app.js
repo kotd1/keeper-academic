@@ -112,9 +112,42 @@ document.addEventListener('DOMContentLoaded', async () => {
   }
 
   initEventListeners();
+  initBackNavigation();
   loadArticles();
   loadTags();
 });
+
+// --- Back navigation (Android back gesture, browser Back) -------------------
+// Each open layer is one history entry (public/layers.js); Back closes the
+// topmost. Layers are found by their classes, so every place that shows or
+// hides one is covered without changes. Bottom to top:
+function initBackNavigation() {
+  const byId = (id) => document.getElementById(id);
+  const sidebar = document.querySelector('.sidebar');
+  // Modals that need more than hiding (abort a run, ask before stopping).
+  const modalClose = {
+    setModal: closeSetModal,
+    zoteroExportModal: closeZoteroExport,
+    noTextModal: () => closeNoTextModal(),
+    saveSheet: closeSaveSheet
+  };
+  const layers = [
+    { key: 'select', el: byId('articlesList'), isOpen: () => selectMode, close: () => setSelectMode(false) },
+    { key: 'sidebar', el: sidebar, isOpen: () => sidebar.classList.contains('sidebar-open'), close: closeSidebar },
+    { key: 'reader', el: byId('readerPanel'), isOpen: () => !byId('readerPanel').classList.contains('hidden'), close: closeReader },
+    ...[...document.querySelectorAll('.modal')].map(el => ({
+      key: el.id,
+      el,
+      isOpen: () => !el.classList.contains('hidden'),
+      close: modalClose[el.id] || (() => el.classList.add('hidden'))
+    }))
+  ];
+  const stack = KeeperLayers.create({ history, layers });
+  const observer = new MutationObserver(() => stack.sync());
+  for (const { el } of layers) observer.observe(el, { attributes: true, attributeFilter: ['class'] });
+  window.addEventListener('popstate', (e) => stack.onPopState(e.state));
+  stack.init();
+}
 
 let listenersReady = false;
 
@@ -371,12 +404,6 @@ function initEventListeners() {
     const ids = [...selectedIds];
     analyseSet({ ids, label: `${ids.length} selected articles` });
     setSelectMode(false); // the Analyse window has the set now
-  });
-  // Select mode is a history entry, so Android's back gesture (or the
-  // browser's Back) leaves it instead of leaving the page.
-  if (history.state && history.state.keeperSelect) history.replaceState(null, '');
-  window.addEventListener('popstate', () => {
-    if (selectMode) setSelectMode(false, { fromHistory: true });
   });
   document.getElementById('setCloseBtn').addEventListener('click', closeSetModal);
   document.getElementById('setSaveBtn').addEventListener('click', saveSetAnalysis);
@@ -2468,10 +2495,8 @@ let selectMode = false;
 const selectedIds = new Set();
 let lastSetAnalysis = null; // { label, tag, data, articles }
 
-// fromHistory: called from popstate (the entry is already gone). Otherwise
-// leaving select mode also removes the history entry entering it pushed.
-function setSelectMode(on, { fromHistory = false } = {}) {
-  const was = selectMode;
+// Select mode is a history layer (initBackNavigation): Back leaves it.
+function setSelectMode(on) {
   selectMode = on;
   if (!on) selectedIds.clear();
   const btn = document.getElementById('selectModeBtn');
@@ -2480,8 +2505,6 @@ function setSelectMode(on, { fromHistory = false } = {}) {
   btn.textContent = on ? 'Selecting…' : 'Select';
   document.getElementById('articlesList').classList.toggle('selecting', on);
   if (on) closeReader();
-  if (on && !was) history.pushState({ keeperSelect: true }, '');
-  if (!on && was && !fromHistory && history.state && history.state.keeperSelect) history.back();
   renderSelection();
 }
 
