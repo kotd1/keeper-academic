@@ -52,7 +52,7 @@ test('Hebrew notes follow the same rule', () => {
 
 test('diff: new tags, the note text and the status', () => {
   const d = plain(D.diff({ tags: ['care', 'ai', 'care', ' '], note: 'Mine.', read: true }, fresh({ tags: ['ai'] })));
-  assert.deepEqual(d, { tags: ['care'], noteText: 'Mine.', status: 'read' });
+  assert.deepEqual(d, { tags: ['care'], noteText: 'Mine.', status: 'read', text: null });
 });
 
 test('diff: nothing changed → empty', () => {
@@ -117,6 +117,7 @@ function fakeServer(articles = {}) {
     if (!a) return res(404, {});
     if (!m[2]) return res(200, a);
     if (m[2] === 'note') { a.note = body.note; return res(200, a); }
+    if (m[2] === 'text') { a.text = body.text; return res(200, a); }
     if (m[2] === 'reading-status') { a.reading_status = body.status; return res(200, a); }
     if (m[2] === 'tags') { if (!a.tags.includes(body.tag)) a.tags.push(body.tag); return res(200, a.tags); }
     return res(404, {});
@@ -187,4 +188,31 @@ test('the save page and the library load savedetails.js', () => {
   assert.match(mobile, /keepalive: true/);
   assert.match(mobile, /addEventListener\('pagehide', flushOnLeave\)/);
   assert.match(index, /<script src="savedetails\.js"><\/script>[\s\S]*<script src="app\.js">/);
+});
+
+// --- Pasted text (social posts) ------------------------------------------------
+
+test('pasted text: written once, before the note; an empty box writes nothing', () => {
+  const d = plain(D.diff({ tags: [], note: 'Mine.', read: false, text: '  The post says…  ' }, fresh({ text: '' })));
+  assert.equal(d.text, 'The post says…');
+  assert.deepEqual(plain(D.requests(3, d)).map(r => r.path), ['/api/articles/3/text', '/api/articles/3/note']);
+  assert.equal(D.diff({ tags: [], note: '', read: false, text: '   ' }, fresh()).text, null);
+  assert.equal(D.isEmpty(D.diff({ tags: [], note: '', read: false, text: 'Post.' }, fresh({ text: 'Post.' }))), true);
+  assert.equal(D.isEmpty(D.diff({ tags: [], note: '', read: false, text: 'Post.' }, fresh())), false);
+});
+
+test('pasted text queued while the save was in flight is sent after the save', async () => {
+  const storage = memoryStorage();
+  const server = fakeServer();
+  D.enqueue(storage, { url: 'https://x.com/a/status/1', fields: { tags: [], note: '', read: false, text: 'What the post said.' } });
+  assert.equal(await D.replayPending(server.send, storage), 1);
+  assert.equal(Object.values(server.articles)[0].text, 'What the post said.');
+});
+
+test('the save page offers "Paste the text" for social posts', () => {
+  const mobile = readFileSync(new URL('../public/mobile.html', import.meta.url), 'utf8');
+  assert.match(mobile, /<script src="contenttype\.js"><\/script>/);
+  assert.match(mobile, /id="pasteText"/);
+  assert.match(mobile, /KeeperContentType\.classify\(url, 'web'\) !== 'social'/);
+  assert.match(mobile, /text: \$\('pasteText'\)\.value/, 'the pasted text is one of the fields that must never be lost');
 });

@@ -78,6 +78,7 @@
     .actions-row .btn { flex: 1; }
 
     .tip { font-size: var(--fs-xs); color: var(--ink-faint); line-height: 1.5; }
+    .paste-hint { margin: 2px 0 8px; font-size: var(--fs-xs); color: var(--ink-soft); line-height: 1.5; }
     .auto-saved { margin: 10px 0 0; font-size: var(--fs-sm); color: var(--ok); }
     .auto-saved::before { content: "✓ "; }
     .leave-error { margin-top: 14px; padding: 10px 12px; border-inline-start: 3px solid var(--danger); background: var(--surface); font-size: var(--fs-sm); }
@@ -115,6 +116,12 @@
         <div class="saved-url" id="savedUrl"></div>
       </div>
 
+      <!-- Social posts: the server can't fetch their text, so ask for it now -->
+      <div class="tags-block" id="pasteBlock" style="margin-top:20px;" hidden>
+        <label class="field-label" for="pasteText">Paste the text <span class="field-optional">optional</span></label>
+        <p class="paste-hint">Posts on social sites can't be fetched. Copy the post and paste it here, so it can be read, searched and summarised.</p>
+        <textarea id="pasteText" dir="auto" class="note-input" rows="5" placeholder="The post's text"></textarea>
+      </div>
       <div class="tags-block" style="margin-top:20px;">
         <label class="field-label" for="tags">Tags</label>
         <input type="text" id="tags" dir="auto" placeholder="Type to find or add a tag" />
@@ -153,6 +160,7 @@
   <script src="tagtools.js"></script>
   <script src="share.js"></script>
   <script src="savedetails.js"></script>
+  <script src="contenttype.js"></script>
   <script>
     // Save first, tag after. A link that arrives (share sheet, bookmarklet,
     // clipboard) is saved straight away, so nothing is lost if you switch
@@ -174,7 +182,7 @@
     let pendingRid = null;     // queued details for a save still in flight
 
     function freshApplied() {
-      return { tags: [], note: '', serverNote: '', status: 'unread', previousStatus: 'unread' };
+      return { tags: [], note: '', serverNote: '', status: 'unread', previousStatus: 'unread', text: '' };
     }
 
     function api(path, options = {}) {
@@ -241,6 +249,8 @@
       hideAutoSaved();
       $('leaveError').hidden = true;
       $('note').value = '';
+      $('pasteText').value = '';
+      $('pasteBlock').hidden = true;
       $('alreadyRead').checked = false;
       $('pickStep').hidden = false;
       $('tagStep').hidden = true;
@@ -259,6 +269,10 @@
       applyChain = Promise.resolve();
       if (pendingRid) { KeeperSaveDetails.dequeue(localStorage, pendingRid); pendingRid = null; }
       $('note').value = '';
+      $('pasteText').value = '';
+      // A social post: offer "Paste the text" at once, before the save
+      // returns; the result confirms it (or hides it if text came through).
+      $('pasteBlock').hidden = KeeperContentType.classify(url, 'web') !== 'social';
       $('alreadyRead').checked = false; // off by default, every time
       tagField.clear();
       hideAutoSaved();
@@ -293,11 +307,15 @@
             id: body.id, created: false, title: existing.title,
             previousStatus: body.previous_status || body.reading_status || 'unread',
             status: body.reading_status || 'unread',
-            note: existing.note || ''
+            note: existing.note || '',
+            contentType: existing.content_type, hasText: !!existing.text_source
           };
         }
         if (!res.ok) throw new Error(body.error || `The server answered ${res.status}.`);
-        return { id: body.id, created: true, title: body.title, previousStatus: 'unread', status: body.reading_status || 'unread', note: body.note || '' };
+        return {
+          id: body.id, created: true, title: body.title, previousStatus: 'unread', status: body.reading_status || 'unread', note: body.note || '',
+          contentType: body.content_type, hasText: !!body.text_source
+        };
       })();
 
       mine.then(result => {
@@ -308,6 +326,10 @@
         state.textContent = savedLabel(result);
         if (result.title) $('savedTitle').textContent = result.title;
         $('undoBtn').hidden = !result.created;
+        // text_source is set by the server from KeeperText.hasFullText().
+        const wantsText = result.contentType === 'social' && !result.hasText;
+        if (wantsText) $('pasteBlock').hidden = false;
+        else if (!$('pasteText').value.trim()) $('pasteBlock').hidden = true;
         // Details queued while the save was in flight (the page was hidden):
         // apply them now, then drop the queued copy.
         if (pendingRid) {
@@ -339,13 +361,14 @@
 
     // The form as it stands.
     function currentFields() {
-      return { tags: tagField.getValues(), note: $('note').value, read: $('alreadyRead').checked, titleHint: currentHint };
+      return { tags: tagField.getValues(), note: $('note').value, read: $('alreadyRead').checked, titleHint: currentHint, text: $('pasteText').value };
     }
 
     // Record what a diff changed on the server.
     function markApplied(d, fields) {
       if (d.status) applied.status = d.status;
       if (d.noteText != null) { applied.serverNote = d.noteText; applied.note = String(fields.note || '').trim(); }
+      if (d.text != null) applied.text = d.text;
       for (const t of d.tags) if (!applied.tags.includes(t)) applied.tags.push(t);
     }
 
@@ -388,10 +411,10 @@
           res = await api(r.path, { method: r.method, headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(r.body) });
         } catch { res = null; }
         if (!res || !res.ok) {
-          toast(r.body.tag ? `Could not add “${r.body.tag}”.` : r.body.status ? 'Could not change the reading status.' : 'Could not save your take.');
+          toast(r.body.tag ? `Could not add “${r.body.tag}”.` : r.body.status ? 'Could not change the reading status.' : r.body.text != null ? 'Could not save the pasted text.' : 'Could not save your take.');
           return false;
         }
-        markApplied({ status: r.body.status || null, noteText: r.body.note ?? null, tags: r.body.tag ? [r.body.tag] : [] }, fields);
+        markApplied({ status: r.body.status || null, noteText: r.body.note ?? null, text: r.body.text ?? null, tags: r.body.tag ? [r.body.tag] : [] }, fields);
       }
       showTagged();
       return true;
@@ -451,6 +474,7 @@
     // Typing again means "not saved yet" until the next save.
     $('note').addEventListener('input', hideAutoSaved);
     $('tags').addEventListener('input', hideAutoSaved);
+    $('pasteText').addEventListener('input', hideAutoSaved);
 
     // "Open library": apply first, like Done, then go. On failure stay, say
     // so, and offer Retry — never drop the details silently.
@@ -485,6 +509,8 @@
       const fields = currentFields();
       startSave(currentUrl, $('savedTitle').textContent, currentHint);
       $('note').value = fields.note;
+      $('pasteText').value = fields.text;
+      if (fields.text.trim()) $('pasteBlock').hidden = false;
       $('alreadyRead').checked = fields.read;
       tagField.setValues(fields.tags);
       $('leaveError').hidden = true;
@@ -519,7 +545,7 @@
     $('doneBtn').addEventListener('click', async () => {
       const btn = $('doneBtn');
       btn.disabled = true;
-      btn.textContent = !saved ? 'Still saving…' : (tagField.getValues().length || $('note').value.trim()) ? 'Adding…' : 'Finishing…';
+      btn.textContent = !saved ? 'Still saving…' : (tagField.getValues().length || $('note').value.trim() || $('pasteText').value.trim()) ? 'Adding…' : 'Finishing…';
       const ok = await applyTags();
       btn.textContent = 'Done';
       btn.disabled = false;

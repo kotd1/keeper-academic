@@ -3,6 +3,7 @@
 // FTS sync is manual since D1 doesn't support triggers
 
 import { hasFullText, hasTextToAnalyse, isPlaceholderExcerpt, pastedTextToHtml, plainText, countWords } from './textstate.js';
+import { classify as classifyContentType } from './contenttype.js';
 
 // Columns returned by list/search. Deliberately excludes `content` (the full
 // article body, often tens of KB) and `authors` (a JSON creators blob the UI
@@ -14,8 +15,12 @@ const LIST_COLUMNS = [
   'a.word_count', 'a.reading_time', 'a.favorite',
   'a.created_at', 'a.updated_at', 'a.source', 'a.zotero_key', 'a.doi',
   'a.item_type', 'a.publication', 'a.abstract', 'a.reading_status',
-  'a.reading_status_updated_at', 'a.note', 'a.note_updated_at', 'a.text_source'
+  'a.reading_status_updated_at', 'a.note', 'a.note_updated_at', 'a.text_source',
+  'a.content_type'
 ].join(', ');
+
+// Backfill: rows classified per call to POST /api/articles/classify.
+export const CLASSIFY_BATCH = 500;
 
 // Text pasted into an article whose site blocked the fetch. Generous: a long
 // feature runs to 100k characters; this only stops a runaway paste.
@@ -95,8 +100,8 @@ export function createArticleDb(db) {
       const result = await db.prepare(
         `INSERT INTO articles (url, title, content, excerpt, author, site_name, word_count, reading_time,
          source, zotero_key, doi, authors, item_type, publication, abstract, reading_status,
-         reading_status_updated_at, note, note_updated_at, text_source, created_at, updated_at)
-         VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`
+         reading_status_updated_at, note, note_updated_at, text_source, content_type, created_at, updated_at)
+         VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`
       ).bind(
         article.url,
         article.title,
@@ -121,6 +126,7 @@ export function createArticleDb(db) {
         note,
         note ? now : null,
         hasFullText(article) ? (article.textSource || 'extracted') : null,
+        classifyContentType(article.url, article.source || 'web'),
         now,
         now
       ).run();
@@ -191,6 +197,12 @@ export function createArticleDb(db) {
         params.push(filters.source);
       }
 
+      // News / Social sidebar filter. Vibes are a source, not a type.
+      if (filters.contentType) {
+        conditions.push('a.content_type = ?');
+        params.push(filters.contentType);
+      }
+
       if (filters.readingStatus) {
         conditions.push('a.reading_status = ?');
         params.push(filters.readingStatus);
@@ -246,6 +258,11 @@ export function createArticleDb(db) {
       if (updates.favorite !== undefined) {
         fields.push('favorite = ?');
         params.push(updates.favorite ? 1 : 0);
+      }
+      // The reader's choice: stored as an override, never re-classified.
+      if (updates.contentType !== undefined) {
+        fields.push('content_type = ?', 'content_type_manual = 1');
+        params.push(updates.contentType);
       }
 
       if (fields.length === 0) return;
@@ -332,12 +349,48 @@ export function createArticleDb(db) {
         `SELECT COUNT(*) AS total,
                 COALESCE(SUM(CASE WHEN ${DONE_SQL} THEN 1 ELSE 0 END), 0) AS done,
                 COALESCE(SUM(a.favorite), 0) AS favorites,
-                COALESCE(SUM(CASE WHEN a.note IS NOT NULL THEN 1 ELSE 0 END), 0) AS notes
+                COALESCE(SUM(CASE WHEN a.note IS NOT NULL THEN 1 ELSE 0 END), 0) AS notes,
+                COALESCE(SUM(CASE WHEN a.content_type IS NULL AND a.content_type_manual = 0 THEN 1 ELSE 0 END), 0) AS unclassified
          FROM articles a`
       ).first();
       const total = row?.total || 0;
       const done = row?.done || 0;
-      return { myList: total - done, done, all: total, favorites: row?.favorites || 0, notes: row?.notes || 0 };
+      return {
+        myList: total - done, done, all: total,
+        favorites: row?.favorites || 0, notes: row?.notes || 0,
+        unclassified: row?.unclassified || 0
+      };
+    },
+
+    // Backfill: give up to `limit` unclassified articles a content_type with
+    // the same rules as a new save. Overrides are never touched. Returns
+    // { classified, remaining }.
+    async classifyPending(limit = CLASSIFY_BATCH) {
+      const rows = (await db.prepare(
+        `SELECT id, url, source FROM articles
+         WHERE content_type IS NULL AND content_type_manual = 0
+         ORDER BY id LIMIT ?`
+      ).bind(limit).all()).results || [];
+      const byType = {};
+      for (const row of rows) {
+        const type = classifyContentType(row.url, row.source);
+        (byType[type] ||= []).push(row.id);
+      }
+      for (const [type, ids] of Object.entries(byType)) {
+        // Under D1's 100-parameter limit.
+        for (let i = 0; i < ids.length; i += 90) {
+          const chunk = ids.slice(i, i + 90);
+          await db.prepare(
+            `UPDATE articles SET content_type = ?
+             WHERE content_type IS NULL AND content_type_manual = 0
+               AND id IN (${chunk.map(() => '?').join(', ')})`
+          ).bind(type, ...chunk).run();
+        }
+      }
+      const left = await db.prepare(
+        'SELECT COUNT(*) AS n FROM articles WHERE content_type IS NULL AND content_type_manual = 0'
+      ).first();
+      return { classified: rows.length, remaining: left?.n || 0 };
     },
 
     async updateReadingStatus(id, status) {
@@ -573,7 +626,7 @@ export function createTagDb(db) {
          FROM tags t
          LEFT JOIN article_tags at ON t.id = at.tag_id
          GROUP BY t.id
-         ORDER BY t.name`
+         ORDER BY t.name COLLATE NOCASE`
       ).all();
       return result.results;
     },
@@ -597,7 +650,7 @@ export function createTagDb(db) {
         `SELECT t.* FROM tags t
          JOIN article_tags at ON t.id = at.tag_id
          WHERE at.article_id = ?
-         ORDER BY t.name`
+         ORDER BY t.name COLLATE NOCASE`
       ).bind(articleId).all();
       return result.results;
     }

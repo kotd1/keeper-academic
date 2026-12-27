@@ -6,6 +6,7 @@ import { cors } from 'hono/cors';
 import { createArticleDb, createTagDb, createInsightsDb, createSettingsDb, NOTE_MAX_LENGTH, CLAUDE_ANGLE_MAX_LENGTH, PASTED_TEXT_MAX_LENGTH, PROFILE_KEY, PROFILE_MAX_LENGTH, getArticleSet, READING_STATUSES, SET_MAX_ARTICLES, getExportArticles, getSavedSetAnalysis } from './database.js';
 import { fetchArticle } from './fetcher.js';
 import { cleanTitleHint, isMissingTitle, TITLE_MAX } from './titles.js';
+import { isContentType } from './contenttype.js';
 import { createZoteroClient, mapZoteroItem, ZoteroWriteForbiddenError } from './zotero.js';
 import { runExportChunk, buildSetNote, EXPORT_CHUNK, EXPORT_ITEM_TYPES, DEFAULT_ITEM_TYPE, NOTE_TAG } from './zoteroexport.js';
 import { isPublicHttpUrl, safeFetch } from './urlguard.js';
@@ -196,6 +197,7 @@ app.get('/api/articles', async (c) => {
       favorite: url.searchParams.get('favorite') === 'true' ? true : undefined,
       tag: url.searchParams.get('tag') || undefined,
       source: url.searchParams.get('source') || undefined,
+      contentType: isContentType(url.searchParams.get('contentType')) ? url.searchParams.get('contentType') : undefined,
       readingStatus: url.searchParams.get('readingStatus') || undefined,
       hasNote: url.searchParams.get('hasNote') === 'true' ? true : undefined,
       limit: url.searchParams.get('limit') ? Math.min(Math.max(parseInt(url.searchParams.get('limit')) || 50, 1), 1000) : undefined
@@ -213,6 +215,19 @@ app.get('/api/articles/counts', async (c) => {
   try {
     const { articleDb } = getDb(c);
     return json(await articleDb.counts());
+  } catch (error) {
+    return errorResponse(error);
+  }
+});
+
+// Backfill content_type for articles saved before migration 0010, with the
+// same domain rules as a new save. The app calls it on start while
+// counts().unclassified > 0; each call does up to CLASSIFY_BATCH rows.
+// Registered before the /api/articles/:id routes.
+app.post('/api/articles/classify', async (c) => {
+  try {
+    const { articleDb } = getDb(c);
+    return json(await articleDb.classifyPending());
   } catch (error) {
     return errorResponse(error);
   }
@@ -391,8 +406,13 @@ app.patch('/api/articles/:id', async (c) => {
       if (!title) return json({ error: 'Title cannot be empty' }, 400);
       if (title.length > TITLE_MAX) return json({ error: `Title is too long (max ${TITLE_MAX} characters)` }, 400);
     }
+    let contentType;
+    if (body.content_type !== undefined) {
+      if (!isContentType(body.content_type)) return json({ error: 'content_type must be news, social or other' }, 400);
+      contentType = body.content_type;
+    }
     const id = parseInt(c.req.param('id'));
-    await articleDb.update(id, { title, favorite });
+    await articleDb.update(id, { title, favorite, contentType });
     const article = await articleDb.findById(id);
     return json(article);
   } catch (error) {

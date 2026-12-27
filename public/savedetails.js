@@ -1,5 +1,5 @@
-// KeeperSaveDetails: the save page (mobile.html) never loses the tags, note
-// and "Already read" you entered, however you leave it.
+// KeeperSaveDetails: the save page (mobile.html) never loses the tags, note,
+// pasted text and "Already read" you entered, however you leave it.
 //
 // The page keeps what it has already applied to the saved article. diff()
 // says what is still unsent; requests() turns that into API calls that are
@@ -41,27 +41,38 @@
     return base ? `${base}\n\n${text}` : text;
   }
 
+  // The article text pasted on the save page (social posts have none the
+  // server can fetch), or null when nothing needs writing. PUT /text replaces
+  // the text, so sending it twice is harmless; an empty box writes nothing.
+  function textToWrite(appliedText, text) {
+    const t = String(text || '').trim();
+    return t && t !== (appliedText || '') ? t : null;
+  }
+
   // What is still unsent.
-  //  fields:  { tags: [..], note, read }        - the form now
-  //  applied: { tags: [..], note, status, serverNote, previousStatus }
-  // → { tags: [..], noteText: string|null, status: string|null }
+  //  fields:  { tags: [..], note, read, text }  - the form now
+  //  applied: { tags: [..], note, status, serverNote, previousStatus, text }
+  // → { tags: [..], noteText: string|null, status: string|null, text: string|null }
   function diff(fields, applied) {
     const done = new Set(applied.tags || []);
     const tags = [...new Set((fields.tags || []).map(t => String(t).trim()).filter(Boolean))].filter(t => !done.has(t));
     const noteText = noteToWrite(applied.serverNote, applied.note || '', fields.note);
     const wanted = fields.read ? 'read' : (applied.previousStatus || 'unread');
     const status = wanted !== (applied.status || applied.previousStatus || 'unread') ? wanted : null;
-    return { tags, noteText, status };
+    const text = textToWrite(applied.text, fields.text);
+    return { tags, noteText, status, text };
   }
 
   function isEmpty(d) {
-    return !d || (!d.tags.length && d.noteText == null && !d.status);
+    return !d || (!d.tags.length && d.noteText == null && !d.status && d.text == null);
   }
 
-  // API calls for a diff on article `id`, in a safe order: status, note, tags.
+  // API calls for a diff on article `id`, in a safe order: status, text,
+  // note, tags.
   function requests(id, d) {
     const out = [];
     if (d.status) out.push({ path: `/api/articles/${id}/reading-status`, method: 'PATCH', body: { status: d.status } });
+    if (d.text != null) out.push({ path: `/api/articles/${id}/text`, method: 'PUT', body: { text: d.text } });
     if (d.noteText != null) out.push({ path: `/api/articles/${id}/note`, method: 'PUT', body: { note: d.noteText } });
     for (const tag of d.tags) out.push({ path: `/api/articles/${id}/tags`, method: 'POST', body: { tag } });
     return out;
@@ -144,7 +155,7 @@
   }
 
   root.KeeperSaveDetails = {
-    STORE_KEY, noteToWrite, diff, isEmpty, requests,
+    STORE_KEY, noteToWrite, textToWrite, diff, isEmpty, requests,
     readQueue, enqueue, dequeue, sendAll, replayRecord, replayPending
   };
 })(typeof globalThis !== 'undefined' ? globalThis : window);

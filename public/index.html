@@ -67,11 +67,11 @@
         </a>
       </nav>
 
-      <div class="source-filters" role="group" aria-label="Source">
+      <div class="source-filters" role="group" aria-label="Type">
         <div class="source-filter-row">
           <button class="source-filter-btn active" data-source="">All</button>
-          <button class="source-filter-btn" data-source="web">Web</button>
-          <button class="source-filter-btn" data-source="zotero">Zotero</button>
+          <button class="source-filter-btn" data-source="news">News</button>
+          <button class="source-filter-btn" data-source="social">Social</button>
           <button class="source-filter-btn" data-source="vibe">Vibes</button>
         </div>
       </div>
@@ -169,6 +169,13 @@
             <span id="readerAuthor"></span>
             <span id="readerSite"></span>
             <span id="readerTime"></span>
+            <label id="readerTypeWrap" class="reader-type">Type
+              <select id="readerTypeSelect" aria-label="Type: news, social or other">
+                <option value="news">News</option>
+                <option value="social">Social</option>
+                <option value="other">Other</option>
+              </select>
+            </label>
           </div>
           <div id="readerAcademicMeta" class="academic-meta" style="display:none;">
             <span id="readerDoi"></span>
@@ -563,6 +570,7 @@
   <script src="ollama.js"></script>
   <script src="textstate.js"></script>
   <script src="titles.js"></script>
+  <script src="contenttype.js"></script>
   <script src="layers.js"></script>
   <script src="savedetails.js"></script>
   <script src="claudeprompt.js"></script>

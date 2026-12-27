@@ -1742,3 +1742,18 @@ textarea {
 .read-toggle:has(input:checked) .icon { opacity: 1; }
 .read-toggle:has(input:focus-visible) { outline: 2px solid var(--hl-mark); outline-offset: 2px; }
 .add-article .read-toggle { align-self: flex-start; margin-top: 8px; min-height: 32px; }
+
+/* Reader: Type (News / Social / Other) — a quiet inline select */
+.reader-type {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  font-size: var(--fs-sm);
+  color: var(--ink-soft);
+}
+.reader-type select {
+  width: auto;
+  min-height: 32px;
+  padding: 2px 26px 2px 8px;
+  font-size: var(--fs-sm);
+}

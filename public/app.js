@@ -394,6 +394,31 @@ function initEventListeners() {
     });
   });
 
+  // Type override in the reader
+  document.getElementById('readerTypeSelect').addEventListener('change', async (e) => {
+    if (!currentArticle) return;
+    const article = currentArticle;
+    const previous = article.content_type;
+    const type = e.target.value;
+    try {
+      const res = await authFetch(`/api/articles/${article.id}`, {
+        method: 'PATCH',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ content_type: type })
+      });
+      if (!res.ok) throw new Error('save failed');
+      article.content_type = type;
+      const row = allArticles.find(a => a.id === article.id);
+      if (row) row.content_type = type;
+      showToast(`Type: ${KeeperContentType.LABELS[type]}`);
+      // Under News or Social, an article that changed type leaves the list.
+      if (currentSource === 'news' || currentSource === 'social') loadArticles();
+    } catch {
+      e.target.value = previous || KeeperContentType.classify(article.url, article.source);
+      showToast("Couldn't change the type — try again");
+    }
+  });
+
   // Reading status
   document.getElementById('readingStatusSelect').addEventListener('change', async (e) => {
     if (!currentArticle) return;
@@ -684,8 +709,12 @@ async function loadArticles() {
       url += `&tag=${encodeURIComponent(currentTag)}`;
     }
 
-    if (currentSource) {
-      url += `&source=${encodeURIComponent(currentSource)}`;
+    // The sidebar's All | News | Social | Vibes: Vibes is a source (saved
+    // analyses), News and Social are content types. Other shows under All only.
+    if (currentSource === 'vibe') {
+      url += '&source=vibe';
+    } else if (currentSource) {
+      url += `&contentType=${encodeURIComponent(currentSource)}`;
     }
 
     // Counts first-or-alongside, so an empty My list can tell "nothing saved"
@@ -850,7 +879,7 @@ function emptyStateHtml() {
     action = '';
   } else if (currentTag) {
     title = 'Nothing here';
-    text = `No ${currentView === 'done' ? 'read ' : currentView === 'unread' ? 'unread ' : ''}articles are tagged “${escapeHtml(currentTag)}”${currentSource ? ' from this source' : ''}.`;
+    text = `No ${currentView === 'done' ? 'read ' : currentView === 'unread' ? 'unread ' : ''}articles are tagged “${escapeHtml(currentTag)}”${currentSource ? ` under ${typeFilterLabel()}` : ''}.`;
     action = `<button class="btn btn-secondary" onclick="filterByTag('${escapeJsAttr(currentTag)}')">Show all articles</button>`;
   } else if (currentView === 'notes') {
     title = 'No notes yet';
@@ -871,8 +900,10 @@ function emptyStateHtml() {
     title = 'Nothing saved yet';
     text = 'Save a link and it will appear here, ready to read.';
   } else if (currentSource) {
-    title = 'Nothing from this source';
-    text = 'Choose All under Source to see everything.';
+    title = `Nothing under ${typeFilterLabel()}`;
+    text = currentSource === 'vibe'
+      ? 'Saved analyses (Analyse this tag, Range Vibe) collect here.'
+      : 'Choose All to see everything. Open an article and change its Type if it landed in the wrong place.';
     action = '';
   }
   return `<div class="empty-state"><h2>${title}</h2><p>${text}</p>${action}</div>`;
@@ -905,6 +936,14 @@ async function openReader(id) {
     } else {
       badge.style.display = 'none';
     }
+
+    // Type: News / Social / Other, set from the domain; changing it here is
+    // stored as an override (never re-classified). Vibes have no type.
+    const typeSelect = document.getElementById('readerTypeSelect');
+    typeSelect.value = KeeperContentType.isContentType(currentArticle.content_type)
+      ? currentArticle.content_type
+      : KeeperContentType.classify(currentArticle.url, currentArticle.source);
+    document.getElementById('readerTypeWrap').style.display = currentArticle.source === 'vibe' ? 'none' : '';
 
     // Hide article-specific features for vibe entries
     const isVibe = currentArticle.source === 'vibe';
@@ -1649,9 +1688,35 @@ async function updateCounts() {
     document.getElementById('segDoneCount').textContent = counts.done;
     document.getElementById('segAllCount').textContent = counts.all ?? (counts.myList + counts.done);
     document.getElementById('notesCount').textContent = counts.notes ?? 0;
+    if (counts.unclassified > 0) classifyBackfill();
   } catch {
     // Counts are decoration; a failure here should not break the list.
   }
+}
+
+// Articles saved before content types existed get News / Social / Other from
+// the server (same domain rules as a new save), a batch at a time. Runs once
+// per page load; a News or Social filter on screen is reloaded afterwards.
+let classifyBackfillStarted = false;
+async function classifyBackfill() {
+  if (classifyBackfillStarted) return;
+  classifyBackfillStarted = true;
+  try {
+    for (let i = 0; i < 50; i++) {
+      const res = await authFetch('/api/articles/classify', { method: 'POST' });
+      if (!res.ok) return;
+      const { classified, remaining } = await res.json();
+      if (!remaining || !classified) break;
+    }
+    if (currentSource === 'news' || currentSource === 'social') loadArticles();
+  } catch {
+    // Try again on the next page load.
+  }
+}
+
+function typeFilterLabel() {
+  const btn = document.querySelector(`.source-filter-btn[data-source="${currentSource}"]`);
+  return btn ? btn.textContent.trim() : 'this filter';
 }
 
 let toastTimer = null;
