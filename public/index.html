@@ -52,17 +52,13 @@
       </form>
 
       <nav class="nav" aria-label="Views">
-        <a href="#" class="nav-item active" data-view="unread">
-          <span class="nav-label">My list</span>
-          <span class="count" id="unreadCount">0</span>
+        <a href="#" class="nav-item active" data-view="library">
+          <span class="nav-label">Library</span>
+          <span class="count" id="unreadCount" title="Unread">0</span>
         </a>
         <a href="#" class="nav-item" data-view="favorites">
           <span class="nav-label">Favourites</span>
           <span class="count" id="favCount">0</span>
-        </a>
-        <a href="#" class="nav-item" data-view="done">
-          <span class="nav-label">Read</span>
-          <span class="count" id="doneCount">0</span>
         </a>
         <a href="#" class="nav-item" data-view="notes">
           <span class="nav-label">Notes</span>
@@ -122,6 +118,12 @@
           <button class="view-btn active" data-layout="list">List</button>
           <button class="view-btn" data-layout="grid">Grid</button>
         </div>
+      </div>
+      <!-- Library: one view, three segments (internally the views unread / done / all). -->
+      <div id="librarySegments" class="library-segments" role="group" aria-label="Show">
+        <button type="button" class="segment active" data-segment="unread" aria-pressed="true">Unread <span class="segment-count" id="segUnreadCount"></span></button>
+        <button type="button" class="segment" data-segment="done" aria-pressed="false">Read <span class="segment-count" id="segDoneCount"></span></button>
+        <button type="button" class="segment" data-segment="all" aria-pressed="false">All <span class="segment-count" id="segAllCount"></span></button>
       </div>
       <div id="activeFilter" class="active-filter" hidden></div>
 
@@ -245,10 +247,9 @@
 
     <!-- Phone navigation. Hidden on wider screens, where the sidebar does this job. -->
     <nav class="bottom-bar" aria-label="Main">
-      <button class="bottom-item active" data-view="unread"><svg class="icon"><use href="#i-lines"/></svg><span>List</span></button>
+      <button class="bottom-item active" data-view="library"><svg class="icon"><use href="#i-lines"/></svg><span>Library</span></button>
       <button class="bottom-item" data-view="favorites"><svg class="icon"><use href="#i-star"/></svg><span>Favourites</span></button>
       <button class="bottom-save" id="bottomSaveBtn" aria-label="Save a link"><svg class="icon"><use href="#i-plus"/></svg></button>
-      <button class="bottom-item" data-view="done"><svg class="icon"><use href="#i-done"/></svg><span>Read</span></button>
       <button class="bottom-item" id="bottomMoreBtn"><svg class="icon"><use href="#i-more"/></svg><span>Tags &amp; more</span></button>
     </nav>
   </div>

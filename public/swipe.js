@@ -86,14 +86,16 @@
   // The coloured layer revealed behind a card. A sibling in the list (the
   // list is position: relative), laid exactly under the card; always dir=ltr
   // so "right" means the screen's right in Hebrew cards too.
-  function makeBackground(card) {
+  // rightLabel: what a right swipe does here ("Read", or "Unread" for an
+  // article already read).
+  function makeBackground(card, rightLabel = 'Read') {
     const doc = card.ownerDocument;
     const bg = doc.createElement('div');
     bg.className = 'swipe-bg';
     bg.setAttribute('aria-hidden', 'true');
     bg.dir = 'ltr';
     bg.innerHTML =
-      '<span class="swipe-label swipe-label-read"><svg class="icon"><use href="#i-done"/></svg>Read</span>' +
+      `<span class="swipe-label swipe-label-read"><svg class="icon"><use href="#${rightLabel === 'Read' ? 'i-done' : 'i-undo'}"/></svg>${rightLabel === 'Unread' ? 'Unread' : 'Read'}</span>` +
       '<span class="swipe-label swipe-label-delete">Delete<svg class="icon"><use href="#i-trash"/></svg></span>';
     bg.style.top = `${card.offsetTop}px`;
     bg.style.left = `${card.offsetLeft}px`;
@@ -150,7 +152,7 @@
   }
 
   // opts:
-  //   canSwipe(card)     → { right, left } or null (no swipe at all, e.g. select mode)
+  //   canSwipe(card)     → { right, left, rightLabel? } or null (no swipe at all, e.g. select mode)
   //   canLongPress(card) → boolean
   //   onSwipe(direction, card) — called after the card has left the screen
   //     ('right' | 'left'); the card is still in the DOM: call collapse() or reset()
@@ -206,7 +208,7 @@
         if (s.lock === 'v' || !s.swipe) { abandon(); return; } // let the page scroll
         const card = s.card;
         if (card.setPointerCapture) { try { card.setPointerCapture(e.pointerId); } catch { /* already gone */ } }
-        card._swipeBg = makeBackground(card);
+        card._swipeBg = makeBackground(card, s.swipe.rightLabel);
         card.classList.add('swiping');
       }
       if (e.cancelable) e.preventDefault();

@@ -191,6 +191,7 @@ app.get('/api/articles', async (c) => {
     const { articleDb } = getDb(c);
     const url = new URL(c.req.url);
     const filters = {
+      // done=true (Read), done=false (Unread), done=all or absent: every status.
       done: url.searchParams.get('done') === 'true' ? true : url.searchParams.get('done') === 'false' ? false : undefined,
       favorite: url.searchParams.get('favorite') === 'true' ? true : undefined,
       tag: url.searchParams.get('tag') || undefined,

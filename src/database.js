@@ -337,7 +337,7 @@ export function createArticleDb(db) {
       ).first();
       const total = row?.total || 0;
       const done = row?.done || 0;
-      return { myList: total - done, done, favorites: row?.favorites || 0, notes: row?.notes || 0 };
+      return { myList: total - done, done, all: total, favorites: row?.favorites || 0, notes: row?.notes || 0 };
     },
 
     async updateReadingStatus(id, status) {

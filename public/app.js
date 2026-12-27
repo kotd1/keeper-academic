@@ -1,4 +1,13 @@
-let currentView = 'unread';
+// The Library is one view with three segments — Unread | Read | All — which
+// are the views 'unread', 'done' and 'all' internally (data-view and API
+// names unchanged). The segment is remembered for the session; a new
+// session opens on Unread.
+const LIBRARY_VIEWS = ['unread', 'done', 'all'];
+const SEGMENT_KEY = 'keeper_library_segment';
+let librarySegment = (() => {
+  try { const s = sessionStorage.getItem(SEGMENT_KEY); return LIBRARY_VIEWS.includes(s) ? s : 'unread'; } catch { return 'unread'; }
+})();
+let currentView = librarySegment;
 let currentTag = null;
 let currentSource = '';
 let currentArticle = null;
@@ -17,7 +26,7 @@ const ICONS = {
 // leave My list for the Done view. Mirrors DONE_STATUSES in src/database.js.
 const DONE_STATUSES = ['read', 'reviewed'];
 const isDone = (article) => DONE_STATUSES.includes(article.reading_status);
-const doneLabel = (done) => done ? 'Move back to My list' : 'Mark as read';
+const doneLabel = (done) => done ? 'Mark as unread' : 'Mark as read';
 
 // --- Auth helpers ---
 function getToken() {
@@ -168,13 +177,15 @@ function initBackNavigation() {
 
 let backStack = null;
 
-// My list with no tag or source filter is home: Back from anywhere else
-// comes here, and Back from here leaves the app.
+// The Library (any segment) with no tag or source filter is home: Back from
+// anywhere else comes here, and Back from here leaves the app. Switching
+// segments adds no history entry.
 function isHomeView() {
-  return currentView === 'unread' && !currentTag && !currentSource;
+  return LIBRARY_VIEWS.includes(currentView) && !currentTag && !currentSource;
 }
 
-// Back from another view: My list, unfiltered, scrolled where it was.
+// Back from another view: the Library in its segment, unfiltered, scrolled
+// where it was.
 let homeScroll = 0;
 let restoreHomeScroll = false;
 let wasHome = true;
@@ -182,7 +193,7 @@ function goHome() {
   restoreHomeScroll = true;
   currentSource = '';
   document.querySelectorAll('.source-filter-btn').forEach(b => b.classList.toggle('active', b.dataset.source === ''));
-  setView('unread'); // also resets the tag and the nav / bottom bar
+  setView(librarySegment); // also resets the tag and the nav / bottom bar
 }
 
 let listenersReady = false;
@@ -210,9 +221,13 @@ function initEventListeners() {
   document.querySelectorAll('.nav-item, .bottom-item[data-view]').forEach(item => {
     item.addEventListener('click', (e) => {
       e.preventDefault();
-      setView(item.dataset.view);
+      setView(item.dataset.view === 'library' ? librarySegment : item.dataset.view);
     });
   });
+  document.querySelectorAll('#librarySegments .segment').forEach(btn => {
+    btn.addEventListener('click', () => setSegment(btn.dataset.segment));
+  });
+  renderViewChrome();
   document.getElementById('bottomMoreBtn').addEventListener('click', toggleSidebar);
   document.getElementById('bottomSaveBtn').addEventListener('click', openSaveSheet);
 
@@ -513,7 +528,7 @@ async function saveArticle(url, tags, note = '', { read = false } = {}) {
       throw new Error(error.error || `server answered ${response.status}`);
     }
 
-    showToast(read ? 'Saved to Read' : 'Saved to My list', { saved: true });
+    showToast(read ? 'Saved to Read' : 'Saved to Unread', { saved: true });
     loadArticles();
     loadTags();
     return true;
@@ -584,16 +599,45 @@ async function saveFromSheet() {
 function setView(view) {
   currentView = view;
   currentTag = null;
-  document.querySelectorAll('.nav-item, .bottom-item[data-view]').forEach(i => {
-    i.classList.toggle('active', i.dataset.view === view);
-  });
+  if (LIBRARY_VIEWS.includes(view)) rememberSegment(view);
+  renderViewChrome();
   closeSidebar();
   closeReader();
   loadArticles();
   renderTagList();
 }
 
-const VIEW_NAMES = { unread: 'My list', favorites: 'Favourites', done: 'Read', notes: 'Notes' };
+// A Library segment: a tag or source filter stays on.
+function setSegment(segment) {
+  if (!LIBRARY_VIEWS.includes(segment) || segment === currentView) return;
+  currentView = segment;
+  rememberSegment(segment);
+  renderViewChrome();
+  loadArticles();
+}
+
+function rememberSegment(segment) {
+  librarySegment = segment;
+  try { sessionStorage.setItem(SEGMENT_KEY, segment); } catch { /* private mode */ }
+}
+
+// Nav / bottom bar highlight and the segment control for the current view.
+function renderViewChrome() {
+  const inLibrary = LIBRARY_VIEWS.includes(currentView);
+  const navView = inLibrary ? 'library' : currentView;
+  document.querySelectorAll('.nav-item, .bottom-item[data-view]').forEach(i => {
+    i.classList.toggle('active', i.dataset.view === navView);
+  });
+  const segs = document.getElementById('librarySegments');
+  segs.hidden = !inLibrary;
+  segs.querySelectorAll('.segment').forEach(b => {
+    const on = b.dataset.segment === currentView;
+    b.classList.toggle('active', on);
+    b.setAttribute('aria-pressed', on ? 'true' : 'false');
+  });
+}
+
+const VIEW_NAMES = { unread: 'Unread', done: 'Read', all: 'All', favorites: 'Favourites', notes: 'Notes' };
 
 function renderActiveFilter() {
   const bar = document.getElementById('activeFilter');
@@ -630,6 +674,8 @@ async function loadArticles() {
       url += 'favorite=true';
     } else if (currentView === 'done') {
       url += 'done=true';
+    } else if (currentView === 'all') {
+      url += 'done=all';
     } else if (currentView === 'notes') {
       url += 'hasNote=true';
     }
@@ -676,6 +722,18 @@ async function searchArticles(query) {
 // The articles the list is showing right now (a view, a tag or a search),
 // minus any whose swipe-delete is still waiting out its Undo window.
 let shownArticles = [];
+// Reading status of every article seen in a list, so the selection bar can
+// tell what "Mark as read" should do for articles picked in another view.
+const statusById = new Map();
+
+// What swiping right / the batch action does: in Unread mark read, in Read
+// mark unread, elsewhere (All, Favourites, Notes, search) toggle.
+function readTarget(articles) {
+  if (currentView === 'unread') return 'read';
+  if (currentView === 'done') return 'unread';
+  const known = articles.filter(Boolean);
+  return known.length && known.every(isDone) ? 'unread' : 'read';
+}
 
 function renderArticles(articles) {
   const list = document.getElementById('articlesList');
@@ -687,6 +745,7 @@ function renderArticles(articles) {
     return;
   }
 
+  for (const a of articles) statusById.set(a.id, a.reading_status || 'unread');
   list.innerHTML = articles.map(article => {
     const sourceBadge = article.source === 'zotero'
       ? '<span class="source-badge source-zotero">Zotero</span>'
@@ -708,7 +767,7 @@ function renderArticles(articles) {
     const done = isDone(article);
     const doneTitle = doneLabel(done);
     return `
-    <div class="article-card${selectedIds.has(article.id) ? ' selected' : ''}" data-id="${article.id}" dir="${textDir(`${titleMissing ? '' : article.title} ${excerpt}`)}">
+    <div class="article-card${selectedIds.has(article.id) ? ' selected' : ''}${done && currentView === 'all' ? ' is-read' : ''}" data-id="${article.id}" dir="${textDir(`${titleMissing ? '' : article.title} ${excerpt}`)}">
       <input type="checkbox" class="card-select" tabindex="-1" aria-label="Select “${escapeHtml(shownTitle)}”" ${selectedIds.has(article.id) ? 'checked' : ''} />
       <div class="article-header">
         <h3 class="article-title${titleMissing ? ' title-missing' : ''}"${titleMissing ? '' : ` dir="${textDir(article.title)}"`}>${escapeHtml(shownTitle)}${titleMissing ? `<button type="button" class="add-title-btn" onclick="editTitleFromCard(${article.id})">Add title</button>` : ''}</h3>
@@ -791,7 +850,7 @@ function emptyStateHtml() {
     action = '';
   } else if (currentTag) {
     title = 'Nothing here';
-    text = `No ${currentView === 'done' ? 'read ' : ''}articles are tagged “${escapeHtml(currentTag)}”${currentSource ? ' from this source' : ''}.`;
+    text = `No ${currentView === 'done' ? 'read ' : currentView === 'unread' ? 'unread ' : ''}articles are tagged “${escapeHtml(currentTag)}”${currentSource ? ' from this source' : ''}.`;
     action = `<button class="btn btn-secondary" onclick="filterByTag('${escapeJsAttr(currentTag)}')">Show all articles</button>`;
   } else if (currentView === 'notes') {
     title = 'No notes yet';
@@ -802,11 +861,15 @@ function emptyStateHtml() {
     action = '';
   } else if (currentView === 'unread' && !currentSource && libraryCounts && libraryCounts.done > 0) {
     title = 'All caught up';
-    text = `Nothing left in My list. ${libraryCounts.done === 1 ? 'One article is' : `${libraryCounts.done} articles are`} in Read.`;
-  } else if (currentView === 'done') {
+    text = `Nothing unread. ${libraryCounts.done === 1 ? 'One article is' : `${libraryCounts.done} articles are`} under Read.`;
+    action = `<button class="btn btn-secondary" onclick="setSegment('all')">Show all</button>`;
+  } else if (currentView === 'done' && !currentSource) {
     title = 'Nothing read yet';
-    text = 'Mark an article as read (the ✓, or swipe right on a phone) — or set it to Reviewed — and it moves here, out of My list.';
+    text = 'Mark an article as read (the ✓, or swipe right on a phone) — or set it to Reviewed — and it shows here.';
     action = '';
+  } else if (currentView === 'all' && !currentSource) {
+    title = 'Nothing saved yet';
+    text = 'Save a link and it will appear here, ready to read.';
   } else if (currentSource) {
     title = 'Nothing from this source';
     text = 'Choose All under Source to see everything.';
@@ -1375,7 +1438,7 @@ async function toggleDone(id, currentlyDone) {
       body: JSON.stringify({ status })
     });
     if (!res.ok) throw new Error(String(res.status));
-    showToast(currentlyDone ? 'Moved back to My list' : 'Marked as read');
+    showToast(currentlyDone ? 'Marked as unread' : 'Marked as read');
     loadArticles();
     if (currentArticle && currentArticle.id === id) {
       if (currentlyDone) {
@@ -1582,7 +1645,9 @@ async function updateCounts() {
     libraryCounts = counts;
     document.getElementById('unreadCount').textContent = counts.myList;
     document.getElementById('favCount').textContent = counts.favorites;
-    document.getElementById('doneCount').textContent = counts.done;
+    document.getElementById('segUnreadCount').textContent = counts.myList;
+    document.getElementById('segDoneCount').textContent = counts.done;
+    document.getElementById('segAllCount').textContent = counts.all ?? (counts.myList + counts.done);
     document.getElementById('notesCount').textContent = counts.notes ?? 0;
   } catch {
     // Counts are decoration; a failure here should not break the list.
@@ -2405,8 +2470,10 @@ function initCardGestures() {
       if (selectMode) return null;
       const article = shownById(card);
       if (!article) return null;
-      // Right = read: not for articles already read (the Read view) or saved analyses.
-      return { right: article.source !== 'vibe' && !isDone(article), left: true };
+      // Right = read, or unread for an article already read (readTarget);
+      // never for saved analyses.
+      const target = readTarget([article]);
+      return { right: article.source !== 'vibe', left: true, rightLabel: target === 'read' ? 'Read' : 'Unread' };
     },
     canLongPress: () => !selectMode,
     onSwipe(direction, card) {
@@ -2459,22 +2526,28 @@ async function removeShownCard(article, card) {
 
 async function markReadBySwipe(article, card) {
   const previous = article.reading_status || 'unread';
-  // In My list a read article leaves; elsewhere (Favourites, Notes, search)
-  // it stays and just shows its new status.
-  const leaves = currentView === 'unread';
-  if (leaves) removeShownCard(article, card);
-  else KeeperSwipe.reset(card);
+  const target = readTarget([article]);
+  // Unread → read leaves Unread; read → unread leaves Read. Elsewhere (All,
+  // Favourites, Notes, search) the card stays and shows its new state at once.
+  const leaves = (currentView === 'unread' && target === 'read') || (currentView === 'done' && target === 'unread');
+  if (leaves) {
+    removeShownCard(article, card);
+  } else {
+    KeeperSwipe.reset(card);
+    article.reading_status = target;
+    renderArticles(shownArticles);
+  }
   try {
-    await setStatus(article.id, 'read');
+    await setStatus(article.id, target);
   } catch (error) {
-    showToast("Couldn't mark it as read: " + error.message);
+    showToast(`Couldn't mark it as ${target}: ` + error.message);
     refreshList();
     return;
   }
-  article.reading_status = 'read';
-  if (!leaves) renderArticles(shownArticles);
+  article.reading_status = target;
+  statusById.set(article.id, target);
   updateCounts();
-  showToast('Marked as read', {
+  showToast(target === 'read' ? 'Marked as read' : 'Marked as unread', {
     action: {
       label: 'Undo',
       async run() {
@@ -2571,13 +2644,18 @@ function toggleSelected(id, card) {
   renderSelection();
 }
 
-// Batch Mark as read — or Mark unread in the Read view. One request; the
+// Batch Mark as read — Mark unread in Read, and in All (or elsewhere) when
+// every selected article is already read (readTarget). One request; the
 // server returns each article's previous status, which Undo puts back.
+function selectionTarget() {
+  return readTarget([...selectedIds].map(id => ({ reading_status: statusById.get(id) || 'unread' })));
+}
+
 async function markSelectionRead() {
   const ids = [...selectedIds];
   if (!ids.length) return;
-  const unread = currentView === 'done';
-  const status = unread ? 'unread' : 'read';
+  const status = selectionTarget();
+  const unread = status === 'unread';
   const btn = document.getElementById('selectionReadBtn');
   btn.disabled = true;
   let previous;
@@ -2634,7 +2712,7 @@ function renderSelection() {
   document.getElementById('selectionZoteroBtn').disabled = n < 1;
   const readBtn = document.getElementById('selectionReadBtn');
   readBtn.disabled = n < 1;
-  readBtn.textContent = currentView === 'done' ? 'Mark unread' : 'Mark as read';
+  readBtn.textContent = selectionTarget() === 'unread' ? 'Mark unread' : 'Mark as read';
   // Clear is always there: with nothing selected it is the way out.
   document.getElementById('selectionClearBtn').textContent = n ? 'Clear' : 'Cancel';
   document.querySelectorAll('.article-card').forEach(card => {
