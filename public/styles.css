@@ -1511,9 +1511,6 @@ textarea {
   /* The Save button in the bottom bar replaces the sidebar form, and the
      bottom bar replaces the view list. */
   .add-article, .nav { display: none; }
-  /* Notes has no slot in the bottom bar, so the drawer keeps that one view. */
-  .nav:has(.nav-item[data-view="notes"]) { display: block; margin-bottom: 8px; }
-  .nav-item:not([data-view="notes"]) { display: none; }
 
   /* The selection bar floats just above the bottom bar, which is fixed. */
   .selection-bar {

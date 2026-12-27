@@ -149,3 +149,11 @@ test('readTarget: what swiping right / the batch action does per segment', () =>
   assert.equal(run('favorites', ['reviewed']), 'unread');
   assert.equal(run('all', []), 'read');
 });
+
+test('phone bottom bar: Library, Favourites, Save, Notes, Tags & more', () => {
+  const html = readFileSync(new URL('../public/index.html', import.meta.url), 'utf8');
+  const bar = html.match(/<nav class="bottom-bar"[\s\S]*?<\/nav>/)[0];
+  const items = [...bar.matchAll(/<button class="(bottom-item|bottom-save)[^"]*"[^>]*?(?:data-view="(\w+)"|id="(\w+)")/g)].map(m => m[2] || m[3]);
+  assert.deepEqual(items, ['library', 'favorites', 'bottomSaveBtn', 'notes', 'bottomMoreBtn']);
+  assert.match(html, /<symbol id="i-note"/);
+});
