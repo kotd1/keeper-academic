@@ -91,8 +91,10 @@ function initLogin() {
       document.querySelector('.app').style.display = 'flex';
       loginError.style.display = 'none';
       initEventListeners();
+      initBackNavigation();
       loadArticles();
       loadTags();
+      replaySavePageDetails();
     } catch {
       loginError.style.display = 'block';
     }
@@ -115,13 +117,25 @@ document.addEventListener('DOMContentLoaded', async () => {
   initBackNavigation();
   loadArticles();
   loadTags();
+  replaySavePageDetails();
 });
+
+// Tags / note / "Already read" the save page (mobile.html) couldn't send
+// before it closed (savedetails.js); send them now and refresh if any went.
+async function replaySavePageDetails() {
+  if (!window.KeeperSaveDetails || !KeeperSaveDetails.readQueue(localStorage).length) return;
+  try {
+    const sent = await KeeperSaveDetails.replayPending((path, options = {}) => authFetch(path, options), localStorage);
+    if (sent) { refreshList(); loadTags(); }
+  } catch { /* stays queued for next time */ }
+}
 
 // --- Back navigation (Android back gesture, browser Back) -------------------
 // Each open layer is one history entry (public/layers.js); Back closes the
 // topmost. Layers are found by their classes, so every place that shows or
 // hides one is covered without changes. Bottom to top:
 function initBackNavigation() {
+  if (backStack) return; // once, whichever way the app started (login or token)
   const byId = (id) => document.getElementById(id);
   const sidebar = document.querySelector('.sidebar');
   // Modals that need more than hiding (abort a run, ask before stopping).
