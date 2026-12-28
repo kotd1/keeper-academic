@@ -117,7 +117,7 @@ literal. Renamed to `escapeJsAttr()` to make the context explicit.
 ### 2. Unescaped article metadata — `public/app.js` `renderArticles()`
 
 `site_name`, `publication`, and `doi` were interpolated raw while every
-neighbouring field went through `escapeHtml`. `site_name` comes from the saved
+neighboring field went through `escapeHtml`. `site_name` comes from the saved
 page's `<meta property="og:site_name">`, i.e. fully attacker-controlled.
 
 **Fix:** wrap all three in `escapeHtml`. The same sweep also caught unescaped
@@ -285,7 +285,7 @@ versions the app already pinned:
 | `fonts/literata-*.woff2` | `@fontsource-variable/literata@5.3.1` (`files/`, latin + latin-ext, normal + italic, `wght` axis) | 192 KB total |
 | `fonts/heebo-hebrew-wght-normal.woff2` | `@fontsource-variable/heebo@5.3.1` (`files/`, hebrew subset, `wght` axis 100–900) | 12 KB |
 
-The Literata and Heebo files are OFL-1.1; the licences travel with them as
+The Literata and Heebo files are OFL-1.1; the licenses travel with them as
 `fonts/LICENSE-Literata-OFL.txt` and `fonts/LICENSE-Heebo-OFL.txt`. Self-hosting keeps `font-src` at `'self'`.
 
 This is strictly better than SRI: SRI would have detected a compromised or

@@ -469,7 +469,7 @@ function initEventListeners() {
   // Check Ollama status on load
   updateOllamaStatus();
 
-  // Select articles and analyse them together (or a whole tag)
+  // Select articles and analyze them together (or a whole tag)
   document.getElementById('selectModeBtn').addEventListener('click', () => setSelectMode(!selectMode));
   initCardGestures();
   // Leaving select mode: Clear, deselecting the last card, Esc, the back
@@ -479,7 +479,7 @@ function initEventListeners() {
   document.getElementById('selectionAnalyseBtn').addEventListener('click', () => {
     const ids = [...selectedIds];
     analyseSet({ ids, label: `${ids.length} selected articles` });
-    setSelectMode(false); // the Analyse window has the set now
+    setSelectMode(false); // the Analyze window has the set now
   });
   document.getElementById('setCloseBtn').addEventListener('click', closeSetModal);
   document.getElementById('setSaveBtn').addEventListener('click', saveSetAnalysis);
@@ -662,7 +662,7 @@ function renderViewChrome() {
   });
 }
 
-const VIEW_NAMES = { unread: 'Unread', done: 'Read', all: 'All', favorites: 'Favourites', notes: 'Notes' };
+const VIEW_NAMES = { unread: 'Unread', done: 'Read', all: 'All', favorites: 'Favorites', notes: 'Notes' };
 
 function renderActiveFilter() {
   const bar = document.getElementById('activeFilter');
@@ -673,7 +673,7 @@ function renderActiveFilter() {
   }
   bar.innerHTML = `<span>Tagged</span><span class="tag"><span>${escapeHtml(currentTag)}</span></span>
     <button class="link-btn" type="button" onclick="filterByTag('${escapeJsAttr(currentTag)}')">Show all</button>
-    <button class="btn btn-secondary btn-small analyse-tag-btn" type="button" onclick="analyseSet({ tag: '${escapeJsAttr(currentTag)}', label: 'tag “' + '${escapeJsAttr(currentTag)}' + '”' })">Analyse this tag</button>
+    <button class="btn btn-secondary btn-small analyse-tag-btn" type="button" onclick="analyseSet({ tag: '${escapeJsAttr(currentTag)}', label: 'tag “' + '${escapeJsAttr(currentTag)}' + '”' })">Analyze this tag</button>
     <button class="btn btn-secondary btn-small" type="button" onclick="openZoteroExport({ tag: '${escapeJsAttr(currentTag)}', label: 'tag “' + '${escapeJsAttr(currentTag)}' + '”' })">Send to Zotero</button>`;
   bar.hidden = false;
 }
@@ -756,7 +756,7 @@ let shownArticles = [];
 const statusById = new Map();
 
 // What swiping right / the batch action does: in Unread mark read, in Read
-// mark unread, elsewhere (All, Favourites, Notes, search) toggle.
+// mark unread, elsewhere (All, Favorites, Notes, search) toggle.
 function readTarget(articles) {
   if (currentView === 'unread') return 'read';
   if (currentView === 'done') return 'unread';
@@ -786,7 +786,7 @@ function renderArticles(articles) {
     const statusBadge = article.reading_status && article.reading_status !== 'unread'
       ? `<span class="reading-status-badge status-${escapeHtml(article.reading_status)}">${escapeHtml(article.reading_status)}</span>`
       : '';
-    const fav = article.favorite ? 'Remove from favourites' : 'Add to favourites';
+    const fav = article.favorite ? 'Remove from favorites' : 'Add to favorites';
     // Blocked sites: no real title (show the site name and "Add title"), and
     // no text (a "No text saved" badge instead of the stand-in excerpt).
     const titleMissing = article.source !== 'vibe' && KeeperTitles.isMissingTitle(article);
@@ -885,7 +885,7 @@ function emptyStateHtml() {
     title = 'No notes yet';
     text = 'Write your take when you save a link, or open any article and add one under “Your take”. Annotated articles collect here.';
   } else if (currentView === 'favorites') {
-    title = 'No favourites yet';
+    title = 'No favorites yet';
     text = 'Tap the star on an article to keep it here.';
     action = '';
   } else if (currentView === 'unread' && !currentSource && libraryCounts && libraryCounts.done > 0) {
@@ -902,7 +902,7 @@ function emptyStateHtml() {
   } else if (currentSource) {
     title = `Nothing under ${typeFilterLabel()}`;
     text = currentSource === 'vibe'
-      ? 'Saved analyses (Analyse this tag, Range Vibe) collect here.'
+      ? 'Saved analyses (Analyze this tag, Range Vibe) collect here.'
       : 'Choose All to see everything. Open an article and change its Type if it landed in the wrong place.';
     action = '';
   }
@@ -985,7 +985,7 @@ async function openReader(id) {
     const favBtn = document.getElementById('favoriteBtn');
     favBtn.classList.toggle('active', currentArticle.favorite === 1);
     favBtn.setAttribute('aria-pressed', currentArticle.favorite === 1 ? 'true' : 'false');
-    favBtn.setAttribute('aria-label', currentArticle.favorite ? 'Remove from favourites' : 'Add to favourites');
+    favBtn.setAttribute('aria-label', currentArticle.favorite ? 'Remove from favorites' : 'Add to favorites');
     renderDoneButton();
     favBtn.title = favBtn.getAttribute('aria-label');
 
@@ -1210,7 +1210,7 @@ async function deleteClaudeAngle() {
 // --- No saved text (blocked sites, paywalls) ---
 //
 // KeeperText.hasTextToAnalyse() (textstate.js) is the one test. With no text
-// the reader says so and offers a paste box; Summarise and the research angle
+// the reader says so and offers a paste box; Summarize and the research angle
 // don't call the model; the Claude export asks first; set analyses list the
 // articles concerned.
 
@@ -1276,7 +1276,7 @@ async function savePastedText() {
 }
 
 function noTextToAnalyseHtml() {
-  return `<p class="no-text-inline set-error">No text to analyse; paste the text first.</p>
+  return `<p class="no-text-inline set-error">No text to analyze; paste the text first.</p>
     <div class="insights-actions"><button type="button" class="btn btn-primary btn-small" onclick="showPasteText()">Paste the text</button></div>`;
 }
 
@@ -1287,7 +1287,7 @@ function closeNoTextModal(choice) {
   else if (choice === 'anyway') sendArticleToClaude({ confirmed: true });
 }
 
-// Analyse window: name the articles with no text, numbered as in the prompt,
+// Analyze window: name the articles with no text, numbered as in the prompt,
 // each a link to open it and paste the text.
 function renderSetNoText(articles) {
   const box = document.getElementById('setNoText');
@@ -1303,7 +1303,7 @@ function openFromSet(id) {
   openReader(id);
 }
 
-// The set currently shown in the Analyse window, for the Claude export:
+// The set currently shown in the Analyze window, for the Claude export:
 // { ids, tag, label, prompt }. The prompt is built once, from the full texts
 // (GET /api/articles/set?full=1), then reused by Copy and Download.
 let claudeSet = null;
@@ -1574,7 +1574,7 @@ function renderTagList() {
   const list = document.getElementById('tagsList');
   const q = document.getElementById('tagFilter').value;
   const used = allTags.filter(tag => tag.count > 0);
-  // The filter uses the same matching as the tag field, so a misspelt
+  // The filter uses the same matching as the tag field, so a misspelled
   // search still finds the tag.
   const shown = q.trim()
     ? KeeperTags.suggestTags(q, used, { limit: used.length })
@@ -2122,8 +2122,8 @@ function cancelInsights() {
 
 window._batchQueue = null;
 
-// Summarise every article in `list` that has no insights yet — the visible
-// list by default (the "Summarise list" button passes a click event).
+// Summarize every article in `list` that has no insights yet — the visible
+// list by default (the "Summarize list" button passes a click event).
 async function startBatchInsights(list) {
   const source = Array.isArray(list) ? list : allArticles;
   const { connected } = await Ollama.checkConnection();
@@ -2227,7 +2227,7 @@ async function startBatchInsights(list) {
     const attempted = q.active ? q.total : q.current;
     const failed = q.failed || 0;
     const noText = q.noText || 0;
-    showToast(`Batch complete: ${attempted - failed - noText}/${q.total} articles summarised${failed ? ` · ${failed} couldn't be generated — try them again` : ''}${noText ? ` · ${noText} skipped: no text saved — paste the text first` : ''}`);
+    showToast(`Batch complete: ${attempted - failed - noText}/${q.total} articles summarized${failed ? ` · ${failed} couldn't be generated — try them again` : ''}${noText ? ` · ${noText} skipped: no text saved — paste the text first` : ''}`);
   }
   window._batchQueue = null;
   document.getElementById('batchProgress').classList.add('hidden');
@@ -2237,7 +2237,7 @@ function cancelBatchInsights() {
   if (window._batchQueue) {
     window._batchQueue.active = false;
     window._batchQueue.abortController.abort();
-    showToast('Batch generation cancelled');
+    showToast('Batch generation canceled');
   }
 }
 
@@ -2321,7 +2321,7 @@ async function saveProfile() {
   }
 }
 
-// Normalise a generated angle ({ observations, questions }) into stored JSON.
+// Normalize a generated angle ({ observations, questions }) into stored JSON.
 // Empty lists are allowed, so an angle with nothing in it is still saved
 // (as {}), which shows the reader the model found nothing rather than nothing
 // having been tried.
@@ -2355,7 +2355,7 @@ function angleButtonsHtml(hasAngle) {
 }
 
 function emptyInsightsHtml() {
-  return `<div class="insights-actions"><button class="btn btn-primary btn-small" onclick="generateArticleInsights()">Summarise</button>${angleButtonsHtml(false)}</div><div id="angleArea"></div>`;
+  return `<div class="insights-actions"><button class="btn btn-primary btn-small" onclick="generateArticleInsights()">Summarize</button>${angleButtonsHtml(false)}</div><div id="angleArea"></div>`;
 }
 
 // Generate the research angle for the open article, on demand only.
@@ -2423,7 +2423,7 @@ function renderInsights(data) {
   let html = '';
 
   if (insightsAreStale(data)) {
-    html += `<div class="insight-stale">Your take has changed since this summary was made. <button class="link-btn" onclick="generateArticleInsights()">Re-summarise</button> to include it.</div>`;
+    html += `<div class="insight-stale">Your take has changed since this summary was made. <button class="link-btn" onclick="generateArticleInsights()">Re-summarize</button> to include it.</div>`;
   }
 
   if (data.summary) {
@@ -2471,8 +2471,8 @@ function renderInsights(data) {
 
   // An angle can exist without a summary (it is generated separately).
   const summaryBtn = data.summary
-    ? '<button class="btn btn-secondary btn-small" onclick="generateArticleInsights()">Re-summarise</button>'
-    : '<button class="btn btn-primary btn-small" onclick="generateArticleInsights()">Summarise</button>';
+    ? '<button class="btn btn-secondary btn-small" onclick="generateArticleInsights()">Re-summarize</button>'
+    : '<button class="btn btn-primary btn-small" onclick="generateArticleInsights()">Summarize</button>';
   container.innerHTML = (data.summary ? html : '') +
     `<div class="insights-actions">${summaryBtn}${angleButtonsHtml(!!data.research_angle)}</div><div id="angleArea"></div>`;
   document.getElementById('angleArea').innerHTML = researchAngleHtml(data.research_angle);
@@ -2593,7 +2593,7 @@ async function markReadBySwipe(article, card) {
   const previous = article.reading_status || 'unread';
   const target = readTarget([article]);
   // Unread → read leaves Unread; read → unread leaves Read. Elsewhere (All,
-  // Favourites, Notes, search) the card stays and shows its new state at once.
+  // Favorites, Notes, search) the card stays and shows its new state at once.
   const leaves = (currentView === 'unread' && target === 'read') || (currentView === 'done' && target === 'unread');
   if (leaves) {
     removeShownCard(article, card);
@@ -2673,7 +2673,7 @@ function flushPendingDeletes() {
   for (const id of [...pendingDeletes.keys()]) commitDelete(id, { keepalive: true });
 }
 
-// --- Select and analyse a set of articles ---
+// --- Select and analyze a set of articles ---
 //
 // Select mode turns cards into checkboxes; the selection survives switching
 // views and tags, so a set can be gathered from anywhere in the library.
@@ -2797,7 +2797,7 @@ async function analyseSet({ ids, tag, label }) {
   const modal = document.getElementById('setModal');
   const result = document.getElementById('setResult');
   const saveBtn = document.getElementById('setSaveBtn');
-  document.getElementById('setTitle').textContent = `Analyse ${label}`;
+  document.getElementById('setTitle').textContent = `Analyze ${label}`;
   saveBtn.hidden = true;
   lastSetAnalysis = null;
   claudeSet = null;
@@ -2828,21 +2828,21 @@ async function analyseSet({ ids, tag, label }) {
     return;
   }
 
-  // Summarising first only helps articles that have text to summarise.
+  // Summarizing first only helps articles that have text to summarize.
   const missing = articles.filter(a => !a.insight_summary && a.has_text !== false);
   const notes = articles.filter(a => a.note).length;
   const meta = `${articles.length} articles · ${articles.length - missing.length} with AI summaries · ${notes} with your take`;
 
   if (missing.length) {
     result.innerHTML = `<div class="vibe-meta">${meta}</div>
-      <p class="set-missing">${missing.length === 1 ? 'One article has' : `${missing.length} articles have`} no AI summary yet, so the AI would only see ${missing.length === 1 ? 'its' : 'their'} title and excerpt. Summarising first gives a much better analysis, but takes a while.</p>
+      <p class="set-missing">${missing.length === 1 ? 'One article has' : `${missing.length} articles have`} no AI summary yet, so the AI would only see ${missing.length === 1 ? 'its' : 'their'} title and excerpt. Summarizing first gives a much better analysis, but takes a while.</p>
       <div class="vibe-save-row set-choice">
-        <button type="button" class="btn btn-primary btn-small" id="setSummariseFirstBtn">Summarise them first</button>
-        <button type="button" class="btn btn-secondary btn-small" id="setAnyway">Analyse anyway</button>
+        <button type="button" class="btn btn-primary btn-small" id="setSummariseFirstBtn">Summarize them first</button>
+        <button type="button" class="btn btn-secondary btn-small" id="setAnyway">Analyze anyway</button>
       </div>`;
     document.getElementById('setAnyway').onclick = () => runSetAnalysis(articles, { ids, tag, label, meta });
     document.getElementById('setSummariseFirstBtn').onclick = async () => {
-      result.innerHTML = `<div class="vibe-meta">Summarising ${missing.length} article${missing.length === 1 ? '' : 's'}… progress shows in the sidebar. You can close this window; summaries keep saving.</div>`;
+      result.innerHTML = `<div class="vibe-meta">Summarizing ${missing.length} article${missing.length === 1 ? '' : 's'}… progress shows in the sidebar. You can close this window; summaries keep saving.</div>`;
       await startBatchInsights(missing);
       if (modal.classList.contains('hidden')) return;
       analyseSet({ ids, tag, label });
@@ -2975,7 +2975,7 @@ function localDate() {
   return `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}-${String(d.getDate()).padStart(2, '0')}`;
 }
 
-// The analysis in the Analyse window, if it is for this set.
+// The analysis in the Analyze window, if it is for this set.
 function currentAnalysisFor(set) {
   return lastSetAnalysis && lastSetAnalysis.label === set.label ? lastSetAnalysis : null;
 }
@@ -3030,7 +3030,7 @@ async function openZoteroExport({ ids, tag, label, fromSelection = false }) {
     const current = currentAnalysisFor(zx);
     if (current || body.savedAnalysis) {
       document.getElementById('zxSetNoteLabel').textContent = current
-        ? 'Add the analysis from the Analyse window as a collection note'
+        ? 'Add the analysis from the Analyze window as a collection note'
         : `Add the saved analysis (${body.savedAnalysis.title}) as a collection note`;
       document.getElementById('zxSetNoteRow').hidden = false;
     }
@@ -3229,7 +3229,7 @@ async function runRangeVibe(days, startTs, endTs) {
         }
       });
       if (themesData._parseError) {
-        document.getElementById('themeStream').textContent = "Couldn't analyse themes — try again.";
+        document.getElementById('themeStream').textContent = "Couldn't analyze themes — try again.";
         themesData = null;
       } else {
         renderResearchThemes(themesData, resultDiv);

@@ -17,7 +17,7 @@ searchable place.
 - Save any URL — content extracted with Mozilla Readability into a clean,
   distraction-free reader
 - Full-text search across titles, content, authors and sources (SQLite FTS5)
-- Tags, favourites, and reading status (unread / reading / read / reviewed);
+- Tags, favorites, and reading status (unread / reading / read / reviewed);
   read articles move from My list to Read. On a phone, swipe a card right to
   mark it read, left to delete it (with Undo), or long-press to select
 - **Notes ("Your take")**: write a few sentences of your own on any saved
@@ -50,17 +50,17 @@ searchable place.
   reading
 - **Research angle**: a separate button in the reader asks the model for a few
   abductive observations (what is odd, telling or under-explained, reading the
-  text as a social artefact) and one or two sociological research questions.
+  text as a social artifact) and one or two sociological research questions.
   On demand only, optionally with its own model. Your **research profile**
   (what you study) is given as background only, so the model doesn't force
   your concepts onto every article
-- **Ask Claude**: "Research angle in Claude" (reader) and "Analyse in Claude"
-  (Analyse window) put a ready-made prompt — instructions, your profile, your
+- **Ask Claude**: "Research angle in Claude" (reader) and "Analyze in Claude"
+  (Analyze window) put a ready-made prompt — instructions, your profile, your
   take and the text — on the share sheet (phones) or clipboard, to paste into
   Claude. A set includes every article's URL and full text (within ~250,000
   characters) and can also be downloaded as a .md file to attach. Keeper itself never contacts Anthropic. Paste the answer back as
   **Claude's angle**: kept apart from your take, and searchable
-- **Analyse a tag or a selection**: read several articles together — themes,
+- **Analyze a tag or a selection**: read several articles together — themes,
   tensions, how your takes line up, puzzles, field sites and research
   questions across the set — and save the result to your library
 - A separate academic prompt for papers — methodology, key findings,

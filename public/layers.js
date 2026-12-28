@@ -40,7 +40,7 @@
       if (byKey.get(key).bottom) stack.unshift(key); else stack.push(key);
       if (backBy > 0) {
         // A layer just closed and its entry has not been given back yet:
-        // reuse it ("close the Analyse window, open the reader").
+        // reuse it ("close the Analyze window, open the reader").
         backBy--;
         history.replaceState({ keeperLayer: stack.length + backBy }, '');
         return;

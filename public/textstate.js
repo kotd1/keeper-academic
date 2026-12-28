@@ -1,5 +1,5 @@
 // KeeperText: does an article have its text saved? One answer for the whole
-// app — the reader notice, Summarise, Research angle, the Claude exports and
+// app — the reader notice, Summarize, Research angle, the Claude exports and
 // the server (src/textstate.js re-exports this file, so the Worker and the
 // browser can never disagree).
 //

@@ -93,7 +93,7 @@
     return tags.find(t => t.name === exact) || tags.find(t => key(t.name) === k) || null;
   }
 
-  // The closest existing tag that is NOT just a different capitalisation of
+  // The closest existing tag that is NOT just a different capitalization of
   // `name` (that case is handled by findExisting). Null when nothing is close.
   function closestTag(name, tags) {
     const k = key(name);

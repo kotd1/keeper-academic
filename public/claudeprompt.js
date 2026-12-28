@@ -164,7 +164,7 @@ which a reader saved over time. Read them together, as a corpus.
 Offer a few abductive observations: patterns across them, tensions between
 them, and things that are surprising, odd, under-explained or telling about
 the social world — anomalies rather than confirmations.
-Treat the texts themselves as social artefacts, not just reports: who is
+Treat the texts themselves as social artifacts, not just reports: who is
 telling these stories, to whom, in what genres, and why now? Do not take their
 claims at face value.${anyTake ? `
 Where the reader added their own take, say where the texts support,

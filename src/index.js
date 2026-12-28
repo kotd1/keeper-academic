@@ -210,7 +210,7 @@ app.get('/api/articles', async (c) => {
 });
 
 // Get articles in a date range (for Range Vibe)
-// Sidebar counts: My list, Done, Favourites
+// Sidebar counts: My list, Done, Favorites
 app.get('/api/articles/counts', async (c) => {
   try {
     const { articleDb } = getDb(c);
@@ -1123,7 +1123,7 @@ app.post('/api/zotero/export/items', async (c) => {
 });
 
 // A standalone note in the collection with the set analysis: the one shown
-// in the Analyse window (analysisHtml), else the newest saved one for the tag.
+// in the Analyze window (analysisHtml), else the newest saved one for the tag.
 app.post('/api/zotero/export/set-note', async (c) => {
   try {
     const { settingsDb } = getDb(c);

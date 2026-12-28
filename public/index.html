@@ -58,7 +58,7 @@
           <span class="count" id="unreadCount" title="Unread">0</span>
         </a>
         <a href="#" class="nav-item" data-view="favorites">
-          <span class="nav-label">Favourites</span>
+          <span class="nav-label">Favorites</span>
           <span class="count" id="favCount">0</span>
         </a>
         <a href="#" class="nav-item" data-view="notes">
@@ -94,7 +94,7 @@
       <div class="sidebar-footer">
         <div class="sidebar-footer-row">
           <button id="rangeVibeBtn" class="btn btn-secondary btn-small">Range Vibe</button>
-          <button id="batchInsightsBtn" class="btn btn-secondary btn-small">Summarise list</button>
+          <button id="batchInsightsBtn" class="btn btn-secondary btn-small">Summarize list</button>
           <button id="profileBtn" class="btn btn-secondary btn-small">Research profile</button>
         </div>
         <div class="sidebar-footer-row">
@@ -114,7 +114,7 @@
         <div class="search-box">
           <input type="search" id="searchInput" dir="auto" placeholder="Search your library" aria-label="Search your library" />
         </div>
-        <button class="btn btn-secondary btn-small select-toggle" id="selectModeBtn" type="button" aria-pressed="false" title="Pick articles to analyse together (or Ctrl/⌘-click an article)">Select</button>
+        <button class="btn btn-secondary btn-small select-toggle" id="selectModeBtn" type="button" aria-pressed="false" title="Pick articles to analyze together (or Ctrl/⌘-click an article)">Select</button>
         <div class="view-toggle" role="group" aria-label="Layout">
           <button class="view-btn active" data-layout="list">List</button>
           <button class="view-btn" data-layout="grid">Grid</button>
@@ -135,7 +135,7 @@
         <button type="button" class="link-btn" id="selectionClearBtn" title="Clear the selection and stop selecting">Clear</button>
         <div class="selection-actions">
           <button type="button" class="btn btn-secondary btn-small" id="selectionReadBtn">Mark as read</button>
-          <button type="button" class="btn btn-primary btn-small" id="selectionAnalyseBtn">Analyse</button>
+          <button type="button" class="btn btn-primary btn-small" id="selectionAnalyseBtn">Analyze</button>
           <button type="button" class="btn btn-secondary btn-small" id="selectionZoteroBtn">Send to Zotero</button>
         </div>
       </div>
@@ -151,7 +151,7 @@
             <option value="read">Read</option>
             <option value="reviewed">Reviewed</option>
           </select>
-          <button id="favoriteBtn" class="btn-icon" aria-label="Favourite" aria-pressed="false"><svg class="icon"><use href="#i-star"/></svg></button>
+          <button id="favoriteBtn" class="btn-icon" aria-label="Favorite" aria-pressed="false"><svg class="icon"><use href="#i-star"/></svg></button>
           <button id="doneBtn" class="btn-icon" aria-label="Mark as read"><svg class="icon"><use href="#i-done"/></svg></button>
           <a id="originalLink" class="btn-icon" aria-label="Open original" target="_blank" rel="noopener noreferrer"><svg class="icon"><use href="#i-external"/></svg></a>
           <button id="deleteBtn" class="btn-icon btn-danger-icon" aria-label="Delete"><svg class="icon"><use href="#i-trash"/></svg></button>
@@ -190,7 +190,7 @@
         <section id="noTextNotice" class="no-text-notice" hidden aria-labelledby="noTextHeading">
           <div id="noTextView">
             <h3 id="noTextHeading">No text saved from this site</h3>
-            <p>The site blocked Keeper, so only the title and link are saved. Summarise and the research angle need the text: open the original, copy the article and paste it here.</p>
+            <p>The site blocked Keeper, so only the title and link are saved. Summarize and the research angle need the text: open the original, copy the article and paste it here.</p>
             <div class="note-actions">
               <button type="button" class="btn btn-primary btn-small" id="pasteTextBtn">Paste the text</button>
             </div>
@@ -228,7 +228,7 @@
             <span id="ollamaStatus" class="ollama-status" title="Ollama connection status"></span>
           </div>
           <div id="insightsContent" class="insights-content">
-            <button id="generateInsightsBtn" class="btn btn-primary btn-small">Summarise</button>
+            <button id="generateInsightsBtn" class="btn btn-primary btn-small">Summarize</button>
           </div>
         </section>
 
@@ -256,7 +256,7 @@
     <!-- Phone navigation. Hidden on wider screens, where the sidebar does this job. -->
     <nav class="bottom-bar" aria-label="Main">
       <button class="bottom-item active" data-view="library"><svg class="icon"><use href="#i-lines"/></svg><span>Library</span></button>
-      <button class="bottom-item" data-view="favorites"><svg class="icon"><use href="#i-star"/></svg><span>Favourites</span></button>
+      <button class="bottom-item" data-view="favorites"><svg class="icon"><use href="#i-star"/></svg><span>Favorites</span></button>
       <button class="bottom-save" id="bottomSaveBtn" aria-label="Save a link"><svg class="icon"><use href="#i-plus"/></svg></button>
       <button class="bottom-item" data-view="notes"><svg class="icon"><use href="#i-note"/></svg><span>Notes</span></button>
       <button class="bottom-item" id="bottomMoreBtn"><svg class="icon"><use href="#i-more"/></svg><span>Tags &amp; more</span></button>
@@ -417,7 +417,7 @@
 
   <div id="setModal" class="modal hidden" role="dialog" aria-labelledby="setTitle">
     <div class="modal-content modal-wide">
-      <h2 id="setTitle">Analyse</h2>
+      <h2 id="setTitle">Analyze</h2>
       <p id="setIntro">The AI reads these articles together — their summaries, your takes and your research profile — and looks for what they add up to.</p>
       <div id="setNoText" class="set-no-text" hidden></div>
       <div id="setResult" class="range-vibe-result"></div>

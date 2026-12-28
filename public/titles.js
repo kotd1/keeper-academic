@@ -39,7 +39,7 @@
 
   // A token that is an identifier rather than a word: all digits, or hex
   // with at least one digit (0000019d, fe4d is not caught alone, but its
-  // neighbours carry the segment over the threshold below).
+  // neighbors carry the segment over the threshold below).
   function isIdToken(token) {
     if (/^\d+$/.test(token)) return true;
     return /^[0-9a-f]+$/i.test(token) && /\d/.test(token) && token.length >= 4;

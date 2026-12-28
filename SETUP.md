@@ -95,7 +95,7 @@ npm install
 npx wrangler login
 ```
 
-This opens a browser window to authorise Wrangler. It is a one-time step: the
+This opens a browser window to authorize Wrangler. It is a one-time step: the
 session is saved in `~/.config/.wrangler` and every later `wrangler` command,
 including `npx wrangler deploy`, uses it automatically with no token in the
 command line.
@@ -387,7 +387,7 @@ only in your local Zotero folder — the file must be synced to Zotero storage.
 
 ---
 
-## Updating and customising
+## Updating and customizing
 
 Keeper has **no build step** — the frontend is plain HTML, CSS and JavaScript
 served as-is from `public/`. Edit a file, run `npx wrangler deploy`, and the

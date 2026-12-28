@@ -30,7 +30,7 @@ export const PASTED_TEXT_MAX_LENGTH = 500000;
 // can't end up stored (and sent to the model) as a "note".
 export const NOTE_MAX_LENGTH = 10000;
 
-// Normalise a note from the client: trimmed text, or null for "no note".
+// Normalize a note from the client: trimmed text, or null for "no note".
 export function cleanNote(note, max = NOTE_MAX_LENGTH) {
   if (note === undefined || note === null) return null;
   const text = String(note).replace(/\r\n/g, '\n').trim();
@@ -502,7 +502,7 @@ export const SET_MAX_ARTICLES = 100;
 // Same row shape as getArticlesInRange, for an explicit set of articles: by
 // id list, or every article with a tag. Oldest first, so the model can see
 // how your takes changed over time.
-// full: also return content and abstract, for the "Analyse in Claude" export.
+// full: also return content and abstract, for the "Analyze in Claude" export.
 // The local model never gets these (it works from summaries).
 export async function getArticleSet(db, { ids, tag, full = false } = {}) {
   const select = `SELECT a.id, a.title, a.url, a.excerpt, a.site_name, a.created_at,

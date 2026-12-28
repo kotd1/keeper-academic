@@ -83,7 +83,7 @@
     return (r && r.width) || el.offsetWidth || 0;
   }
 
-  // The coloured layer revealed behind a card. A sibling in the list (the
+  // The colored layer revealed behind a card. A sibling in the list (the
   // list is position: relative), laid exactly under the card; always dir=ltr
   // so "right" means the screen's right in Hebrew cards too.
   // rightLabel: what a right swipe does here ("Read", or "Unread" for an

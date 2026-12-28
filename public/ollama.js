@@ -113,7 +113,7 @@ function profileOrientation(profile) {
 ${text}
 Do not force the reader's concepts or frameworks into your answer, do not
 name their projects or publications, and avoid academic labels unless they
-genuinely fit. A plain, specific observation beats a labelled one.`;
+genuinely fit. A plain, specific observation beats a labeled one.`;
 }
 
 // The Research angle instructions. output 'json' for the local model (the
@@ -129,7 +129,7 @@ paragraphs, then the questions.`
 Offer a few abductive observations: things that are surprising, odd,
 under-explained or telling about the social world — anomalies rather
 than confirmations.
-Treat the text itself as a social artefact, not just a report: who is
+Treat the text itself as a social artifact, not just a report: who is
 telling this story, to whom, in what genre, and why now? Do not take its
 claims at face value.
 Then pose one or two open research questions, phrased as a sociologist
@@ -428,7 +428,7 @@ Respond with ONLY valid JSON, no other text.`;
   return generateJson(prompt, schema, callbacks);
 }
 
-// Analyse a chosen set of articles (a tag, or a hand-picked selection) as a
+// Analyze a chosen set of articles (a tag, or a hand-picked selection) as a
 // whole. Works from summaries and notes, not full text, so it fits a local
 // model; per-article text shrinks to fit the context window.
 const SET_PREDICT = 1800;
@@ -457,7 +457,7 @@ Rules:
 - themes: 2-4 threads across the set; items are article numbers
 - tensions: 1-3 places where articles contradict each other, or where claims and realities diverge
 ${hasNotes ? '- my_takes: lines marked "My take" are my own notes. How do my takes relate across the set — consistent, shifting over time, in tension with what the articles report? Address me as "you"\n' : ''}- puzzles: 1-3 things that only become visible when these articles are read together, and that existing explanations don't account for
-- field_sites: 1-3 concrete sites, actors, communities, organisations or controversies that this set points to as worth studying; say who or where, and what one would observe or ask
+- field_sites: 1-3 concrete sites, actors, communities, organizations or controversies that this set points to as worth studying; say who or where, and what one would observe or ask
 - questions: 1-2 research questions this set raises
 - Ground everything in the articles below; cite article numbers in brackets like [2] where useful. Any list may be empty rather than forced
 
