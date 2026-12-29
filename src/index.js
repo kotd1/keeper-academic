@@ -3,8 +3,9 @@
 
 import { Hono } from 'hono';
 import { cors } from 'hono/cors';
-import { createArticleDb, createTagDb, createInsightsDb, createSettingsDb, NOTE_MAX_LENGTH, CLAUDE_ANGLE_MAX_LENGTH, PASTED_TEXT_MAX_LENGTH, PROFILE_KEY, PROFILE_MAX_LENGTH, getArticleSet, READING_STATUSES, SET_MAX_ARTICLES, getExportArticles, getSavedSetAnalysis } from './database.js';
-import { fetchArticle } from './fetcher.js';
+import { SORTS, createArticleDb, createTagDb, createInsightsDb, createSettingsDb, NOTE_MAX_LENGTH, CLAUDE_ANGLE_MAX_LENGTH, PASTED_TEXT_MAX_LENGTH, PROFILE_KEY, PROFILE_MAX_LENGTH, getArticleSet, READING_STATUSES, SET_MAX_ARTICLES, getExportArticles, getSavedSetAnalysis } from './database.js';
+import { fetchArticle, fetchPublishedAt } from './fetcher.js';
+import { parsePublishedInput } from './published.js';
 import { cleanTitleHint, isMissingTitle, TITLE_MAX } from './titles.js';
 import { isContentType } from './contenttype.js';
 import { createZoteroClient, mapZoteroItem, ZoteroWriteForbiddenError } from './zotero.js';
@@ -198,6 +199,8 @@ app.get('/api/articles', async (c) => {
       tag: url.searchParams.get('tag') || undefined,
       source: url.searchParams.get('source') || undefined,
       contentType: isContentType(url.searchParams.get('contentType')) ? url.searchParams.get('contentType') : undefined,
+      // saved_desc | saved_asc | published_desc | published_asc; else the default order.
+      sort: Object.hasOwn(SORTS, url.searchParams.get('sort') || '') ? url.searchParams.get('sort') : undefined,
       readingStatus: url.searchParams.get('readingStatus') || undefined,
       hasNote: url.searchParams.get('hasNote') === 'true' ? true : undefined,
       limit: url.searchParams.get('limit') ? Math.min(Math.max(parseInt(url.searchParams.get('limit')) || 50, 1), 1000) : undefined
@@ -228,6 +231,26 @@ app.post('/api/articles/classify', async (c) => {
   try {
     const { articleDb } = getDb(c);
     return json(await articleDb.classifyPending());
+  } catch (error) {
+    return errorResponse(error);
+  }
+});
+
+// One-time, best-effort publication dates for articles saved before they
+// were extracted: re-fetch metadata only (not content) for a few web articles
+// at a time; blocked or failing sites are marked as tried and skipped
+// quietly. The app calls it on start while counts().publishedPending > 0.
+app.post('/api/articles/published-backfill', async (c) => {
+  try {
+    const { articleDb } = getDb(c);
+    const rows = await articleDb.pendingPublishedChecks();
+    const found = await Promise.all(rows.map(async (row) => {
+      const publishedAt = await fetchPublishedAt(row.url);
+      await articleDb.markPublishedChecked(row.id, publishedAt);
+      return publishedAt ? 1 : 0;
+    }));
+    const { publishedPending } = await articleDb.counts();
+    return json({ checked: rows.length, found: found.reduce((a, b) => a + b, 0), remaining: publishedPending });
   } catch (error) {
     return errorResponse(error);
   }
@@ -411,8 +434,14 @@ app.patch('/api/articles/:id', async (c) => {
       if (!isContentType(body.content_type)) return json({ error: 'content_type must be news, social or other' }, 400);
       contentType = body.content_type;
     }
+    let publishedAt;
+    if (body.published_at !== undefined) {
+      const parsed = parsePublishedInput(body.published_at);
+      if (!parsed.ok) return json({ error: 'published_at must be a date (YYYY-MM-DD) between 1990 and today, or null' }, 400);
+      publishedAt = parsed.value;
+    }
     const id = parseInt(c.req.param('id'));
-    await articleDb.update(id, { title, favorite, contentType });
+    await articleDb.update(id, { title, favorite, contentType, publishedAt });
     const article = await articleDb.findById(id);
     return json(article);
   } catch (error) {
@@ -481,10 +510,20 @@ app.put('/api/articles/:id/text', async (c) => {
     if (text.length > PASTED_TEXT_MAX_LENGTH) {
       return json({ error: `Too long (max ${PASTED_TEXT_MAX_LENGTH.toLocaleString('en')} characters)` }, 400);
     }
+    // Optional publication date from the paste dialog (stored as manual).
+    let publishedAt;
+    if (body.published_at !== undefined) {
+      const parsed = parsePublishedInput(body.published_at);
+      if (!parsed.ok) return json({ error: 'published_at must be a date (YYYY-MM-DD) between 1990 and today, or null' }, 400);
+      publishedAt = parsed.value;
+    }
     const existing = await articleDb.findById(id);
     if (!existing) return json({ error: 'Article not found' }, 404);
     if (existing.source === 'vibe') return json({ error: 'Saved analyses have no article text' }, 400);
     await articleDb.savePastedText(id, text, existing.excerpt);
+    if (publishedAt !== undefined && publishedAt !== existing.published_at) {
+      await articleDb.update(id, { publishedAt });
+    }
     return json(await articleDb.findById(id));
   } catch (error) {
     return errorResponse(error);

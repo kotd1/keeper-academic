@@ -27,6 +27,14 @@
     'public story it belongs to, and say clearly that you are doing so.'
   ].join('\n');
 
+  // Put first for an article whose saved text looks like only part of it
+  // (KeeperText.isPartialText: a teaser, a lead above a paywall).
+  const PARTIAL_TEXT_NOTE = [
+    'NOTE: Only part of this article seems to have been saved — the text below',
+    'is probably a teaser or the opening only. Do not treat it as the whole',
+    'article; say where your reading depends on what is missing.'
+  ].join('\n');
+
   // HTML → readable plain text, keeping paragraph breaks. DOMParser documents
   // are inert (no resource loads, no handlers), like htmlToText in ollama.js.
   function htmlToPlain(html) {
@@ -71,9 +79,12 @@
   }
 
   // The article's own text: full content, else the abstract (papers).
-  // kind is '' when nothing real was saved.
+  // kind is '' when nothing real was saved; partial is true for text that
+  // seems to be only part of the article.
   function savedText(article) {
-    if (text().hasFullText(article)) return { text: htmlToPlain(article.content), kind: 'Full text' };
+    const state = text().textState(article);
+    if (state === 'partial') return { text: htmlToPlain(article.content), kind: 'Partial text (only part of the article was saved)', partial: true };
+    if (state === 'full') return { text: htmlToPlain(article.content), kind: 'Full text' };
     const abstract = String(article.abstract || '').trim();
     if (abstract) return { text: abstract, kind: 'Abstract (no full text saved)' };
     return { text: '', kind: '' };
@@ -100,10 +111,11 @@
   // follows — not even the excerpt, which for a blocked site is a stand-in
   // ("content unavailable (blocked by site)"), not part of the article.
   function articlePrompt(article, instructions) {
-    const { text: body, kind } = savedText(article);
+    const { text: body, kind, partial } = savedText(article);
     const clipped = clip(body, ARTICLE_TEXT_MAX);
     const lines = [
       ...(body ? [] : [NO_TEXT_NOTE, '']),
+      ...(partial ? [PARTIAL_TEXT_NOTE, ''] : []),
       instructions.trim(),
       '',
       '---',
@@ -112,6 +124,7 @@
     if (source(article)) lines.push(`Source: ${source(article)}`);
     if (article.author || article.authors) lines.push(`Author: ${article.author || article.authors}`);
     if (realUrl(article)) lines.push(`URL: ${realUrl(article)}`);
+    if (article.published_at) lines.push(`Published: ${isoDate(article.published_at)}`);
     if (article.created_at) lines.push(`Saved: ${isoDate(article.created_at)}`);
     if (article.note) {
       lines.push('', "My take (the reader's own note, not part of the text):", article.note.trim());
@@ -142,6 +155,7 @@
     const clipped = texts.map((t, i) => clip(t.text, caps[i]));
     const shortened = clipped.map((c, i) => (c.truncated ? `[${i + 1}]` : null)).filter(Boolean);
     const missing = texts.map((t, i) => (t.text ? null : `[${i + 1}] ${articles[i].title || ''}`.trim())).filter(Boolean);
+    const partials = texts.map((t, i) => (t.partial ? `[${i + 1}]` : null)).filter(Boolean);
 
     const notes = [
       'Each text comes with its URL, the AI summary when there is one, the',
@@ -156,7 +170,11 @@
             'you rely on a headline alone:',
             ...missing.map(m => '- ' + m)
           ].join('\n')
-        : ''
+        : '',
+      partials.length
+        ? `PARTIAL TEXT: only part of ${partials.length === 1 ? 'this article was' : 'these articles were'} saved, so do not treat ${partials.length === 1 ? 'it' : 'them'} as complete: ${partials.join(', ')}.`
+        : '',
+      'Articles are in order of publication where the date is known, else of saving.'
     ].filter(Boolean).join('\n');
 
     const head = `You are a sharp, curious social scientist reading the set of texts below${label ? ` (${label})` : ''},
@@ -179,7 +197,11 @@ ${notes}`;
 
     const items = articles.map((a, i) => {
       const lines = [`## [${i + 1}] ${a.title || ''}`];
-      const meta = [source(a), isoDate(a.created_at) && `saved ${isoDate(a.created_at)}`].filter(Boolean).join(' · ');
+      const meta = [
+        source(a),
+        a.published_at ? `published ${isoDate(a.published_at)}` : 'published: unknown',
+        isoDate(a.created_at) && `saved ${isoDate(a.created_at)}`
+      ].filter(Boolean).join(' · ');
       if (meta) lines.push(meta);
       if (realUrl(a)) lines.push(`URL: ${realUrl(a)}`);
       const summary = String(a.insight_summary || '').trim();
@@ -267,5 +289,5 @@ ${notes}`;
     return a.download;
   }
 
-  root.KeeperClaude = { NO_TEXT_NOTE, savedText, articlePrompt, setPrompt, deliver, download, fileName, htmlToPlain, clip, shareBudget, ARTICLE_TEXT_MAX, SET_TEXT_BUDGET };
+  root.KeeperClaude = { NO_TEXT_NOTE, PARTIAL_TEXT_NOTE, savedText, articlePrompt, setPrompt, deliver, download, fileName, htmlToPlain, clip, shareBudget, ARTICLE_TEXT_MAX, SET_TEXT_BUDGET };
 })(typeof window !== 'undefined' ? window : globalThis);

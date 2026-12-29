@@ -446,10 +446,10 @@ async function generateSetAnalysis(articles, label, callbacks = {}) {
   // has_text comes from GET /api/articles/set (KeeperText.hasTextToAnalyse).
   const noText = articles.map((a, i) => (a.has_text === false ? `[${i + 1}]` : null)).filter(Boolean);
   const noTextNote = noText.length
-    ? `\nNo text was saved for ${noText.join(', ')} (the site blocked it): you have only the title, and a summary if one is shown. Do not guess what those articles say.\n`
+    ? `\nNo full text was saved for ${noText.join(', ')} (the site blocked it, or only part was saved): you have only the title, and a summary if one is shown. Do not guess what those articles say.\n`
     : '';
 
-  const head = `I picked ${articles.length} saved articles (${label}) to read together. They are numbered and listed oldest first. Respond in JSON with exactly this format:
+  const head = `I picked ${articles.length} saved articles (${label}) to read together. They are numbered and listed oldest first, by publication date where known, else by the date I saved them. Respond in JSON with exactly this format:
 {"overview": "3-4 sentences", "themes": [{"name": "theme", "description": "1 sentence", "items": [1, 3]}], "tensions": ["..."]${hasNotes ? ', "my_takes": "2-3 sentences"' : ''}, "puzzles": ["..."], "field_sites": ["..."], "questions": ["..."]}
 
 Rules:
@@ -476,8 +476,9 @@ Articles:
   const noteMax = Math.max(60, Math.floor(perArticle * 0.4));
 
   const lines = articles.map((a, i) => {
-    const date = a.created_at ? new Date(a.created_at).toISOString().slice(0, 10) : '';
-    const meta = [a.site_name, date].filter(Boolean).join(', ');
+    const day = (ms) => new Date(ms).toISOString().slice(0, 10);
+    const dates = [a.published_at ? `published ${day(a.published_at)}` : '', a.created_at ? `saved ${day(a.created_at)}` : ''];
+    const meta = [a.site_name, ...dates].filter(Boolean).join(', ');
     const tags = a.tags ? ` [${a.tags}]` : '';
     // A blocked site's excerpt is a stand-in ("content unavailable"), not text.
     const excerpt = a.has_text === false || placeholderExcerpt(a.excerpt) ? '' : a.excerpt;

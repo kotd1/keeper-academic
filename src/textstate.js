@@ -4,4 +4,4 @@
 // the Worker bundle and in Node tests alike.
 import '../public/textstate.js';
 
-export const { hasFullText, hasTextToAnalyse, isPlaceholderExcerpt, pastedTextToHtml, plainText, countWords } = globalThis.KeeperText;
+export const { hasFullText, hasTextToAnalyse, isPartialText, textState, isPlaceholderExcerpt, pastedTextToHtml, plainText, countWords } = globalThis.KeeperText;

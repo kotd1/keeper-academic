@@ -6,6 +6,27 @@ import { Readability } from '@mozilla/readability';
 import { isPublicHttpUrl, safeFetch } from './urlguard.js';
 import { escapeHtml } from './html.js';
 import { titleFromUrl } from './titles.js';
+import { extractPublishedAt, readTextLimited } from './published.js';
+
+const FETCH_HEADERS = {
+  'User-Agent': 'Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/120.0.0.0 Safari/537.36',
+  'Accept': 'text/html,application/xhtml+xml,application/xml;q=0.9,*/*;q=0.8',
+  'Accept-Language': 'en-US,en;q=0.5'
+};
+
+// Metadata only, for the publication-date backfill: the page's date in ms,
+// or null (blocked, failed, or no date). Never throws. Reads at most ~1.5 MB.
+export async function fetchPublishedAt(url, { timeoutMs = 8000 } = {}) {
+  if (!isPublicHttpUrl(url)) return null;
+  try {
+    const signal = typeof AbortSignal !== 'undefined' && AbortSignal.timeout ? AbortSignal.timeout(timeoutMs) : undefined;
+    const response = await safeFetch(url, { headers: FETCH_HEADERS, signal });
+    if (!response.ok) return null;
+    return extractPublishedAt(await readTextLimited(response));
+  } catch {
+    return null;
+  }
+}
 
 export async function fetchArticle(url) {
   if (!isPublicHttpUrl(url)) {
@@ -16,13 +37,7 @@ export async function fetchArticle(url) {
   try {
     // safeFetch, not fetch: it re-checks every redirect hop, so a public host
     // cannot bounce us into the private range.
-    response = await safeFetch(url, {
-      headers: {
-        'User-Agent': 'Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/120.0.0.0 Safari/537.36',
-        'Accept': 'text/html,application/xhtml+xml,application/xml;q=0.9,*/*;q=0.8',
-        'Accept-Language': 'en-US,en;q=0.5'
-      }
-    });
+    response = await safeFetch(url, { headers: FETCH_HEADERS });
   } catch (fetchErr) {
     // Network error - save with metadata only
     return buildFallback(url);
@@ -34,6 +49,8 @@ export async function fetchArticle(url) {
   }
 
   const html = await response.text();
+  // Read before Readability, which rewrites the document.
+  const publishedAt = extractPublishedAt(html);
   const { document } = parseHTML(html);
 
   // Set documentURI for Readability (it uses this to resolve relative URLs)
@@ -52,7 +69,7 @@ export async function fetchArticle(url) {
       || '';
     const siteName = document.querySelector('meta[property="og:site_name"]')?.getAttribute('content')
       || new URL(url).hostname;
-    return { url, title, content: '', excerpt, author: null, siteName, wordCount: 0, readingTime: 0 };
+    return { url, title, content: '', excerpt, author: null, siteName, wordCount: 0, readingTime: 0, publishedAt };
   }
 
   const wordCount = article.textContent.trim().split(/\s+/).length;
@@ -66,7 +83,8 @@ export async function fetchArticle(url) {
     author: article.byline || null,
     siteName: article.siteName || new URL(url).hostname,
     wordCount,
-    readingTime
+    readingTime,
+    publishedAt
   };
 }
 

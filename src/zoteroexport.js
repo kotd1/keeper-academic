@@ -226,9 +226,8 @@ export function mapArticleToItem(article, { itemType = DEFAULT_ITEM_TYPE, collec
     collections: collectionKey ? [collectionKey] : []
   };
   item[ITEM_TYPES[type]] = article.site_name || article.publication || '';
-  // Keeper stores no publication date for web articles; send one if a
-  // future column provides it.
-  if (article.published_date) item.date = String(article.published_date);
+  // Publication date (articles.published_at) as YYYY-MM-DD, when known.
+  if (article.published_at) item.date = new Date(article.published_at).toISOString().slice(0, 10);
   return item;
 }
 

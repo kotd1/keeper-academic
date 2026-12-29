@@ -120,11 +120,23 @@
           <button class="view-btn" data-layout="grid">Grid</button>
         </div>
       </div>
+      <div class="list-controls">
       <!-- Library: one view, three segments (internally the views unread / done / all). -->
       <div id="librarySegments" class="library-segments" role="group" aria-label="Show">
         <button type="button" class="segment active" data-segment="unread" aria-pressed="true">Unread <span class="segment-count" id="segUnreadCount"></span></button>
         <button type="button" class="segment" data-segment="done" aria-pressed="false">Read <span class="segment-count" id="segDoneCount"></span></button>
         <button type="button" class="segment" data-segment="all" aria-pressed="false">All <span class="segment-count" id="segAllCount"></span></button>
+      </div>
+      <!-- Order of every list (views, tags, filters, Notes, search). -->
+      <label class="sort-control">
+        <span class="sort-label">Sort</span>
+        <select id="sortSelect" aria-label="Sort articles">
+          <option value="saved_desc">Saved: newest</option>
+          <option value="saved_asc">Saved: oldest</option>
+          <option value="published_desc">Published: newest</option>
+          <option value="published_asc">Published: oldest</option>
+        </select>
+      </label>
       </div>
       <div id="activeFilter" class="active-filter" hidden></div>
 
@@ -169,6 +181,10 @@
             <span id="readerAuthor"></span>
             <span id="readerSite"></span>
             <span id="readerTime"></span>
+            <span id="readerDates" class="reader-dates"></span>
+            <button type="button" id="readerDateEditBtn" class="link-btn reader-link">Add publication date</button>
+            <input type="date" id="readerPublishedInput" class="reader-date-input" aria-label="Publication date" hidden>
+            <button type="button" id="replaceTextBtn" class="link-btn reader-link" title="Paste the article's text, replacing what was saved">Replace text</button>
             <label id="readerTypeWrap" class="reader-type">Type
               <select id="readerTypeSelect" aria-label="Type: news, social or other">
                 <option value="news">News</option>
@@ -190,14 +206,16 @@
         <section id="noTextNotice" class="no-text-notice" hidden aria-labelledby="noTextHeading">
           <div id="noTextView">
             <h3 id="noTextHeading">No text saved from this site</h3>
-            <p>The site blocked Keeper, so only the title and link are saved. Summarize and the research angle need the text: open the original, copy the article and paste it here.</p>
+            <p id="noTextMessage">The site blocked Keeper, so only the title and link are saved. Summarize and the research angle need the text: open the original, copy the article and paste it here.</p>
             <div class="note-actions">
               <button type="button" class="btn btn-primary btn-small" id="pasteTextBtn">Paste the text</button>
             </div>
           </div>
           <div id="noTextEdit" hidden>
-            <label for="pasteTextInput">The article's text</label>
+            <label for="pasteTextInput" id="pasteTextLabel">The article's text</label>
             <textarea id="pasteTextInput" dir="auto" class="note-input" rows="10" placeholder="Paste the article here. Plain text is fine; blank lines become paragraphs."></textarea>
+            <label for="pastePublishedInput" class="paste-date-label">Published <span class="field-optional">optional</span></label>
+            <input type="date" id="pastePublishedInput" class="reader-date-input">
             <div class="note-actions">
               <button type="button" class="btn btn-secondary btn-small" id="pasteTextCancelBtn">Cancel</button>
               <button type="button" class="btn btn-primary btn-small" id="pasteTextSaveBtn">Save text</button>
@@ -406,7 +424,7 @@
   <div id="noTextModal" class="modal hidden" role="dialog" aria-labelledby="noTextModalTitle">
     <div class="modal-content">
       <h2 id="noTextModalTitle">No saved text</h2>
-      <p>This article has no saved text. Paste it first, or send title and link only?</p>
+      <p id="noTextModalText">This article has no saved text. Paste it first, or send title and link only?</p>
       <div class="modal-actions">
         <button type="button" id="noTextCancelBtn" class="btn btn-secondary">Cancel</button>
         <button type="button" id="noTextAnywayBtn" class="btn btn-secondary">Send anyway</button>

@@ -2,7 +2,7 @@
 // All operations are async (unlike the better-sqlite3 original)
 // FTS sync is manual since D1 doesn't support triggers
 
-import { hasFullText, hasTextToAnalyse, isPlaceholderExcerpt, pastedTextToHtml, plainText, countWords } from './textstate.js';
+import { hasFullText, hasTextToAnalyse, textState, isPlaceholderExcerpt, pastedTextToHtml, plainText, countWords } from './textstate.js';
 import { classify as classifyContentType } from './contenttype.js';
 
 // Columns returned by list/search. Deliberately excludes `content` (the full
@@ -16,8 +16,21 @@ const LIST_COLUMNS = [
   'a.created_at', 'a.updated_at', 'a.source', 'a.zotero_key', 'a.doi',
   'a.item_type', 'a.publication', 'a.abstract', 'a.reading_status',
   'a.reading_status_updated_at', 'a.note', 'a.note_updated_at', 'a.text_source',
-  'a.content_type'
+  'a.content_type', 'a.published_at', 'a.published_source'
 ].join(', ');
+
+// List order: the sort control (saved / published, newest / oldest).
+// Articles without a publication date go last when sorting by it.
+export const SORTS = {
+  saved_desc: 'a.created_at DESC',
+  saved_asc: 'a.created_at ASC',
+  published_desc: '(a.published_at IS NULL), a.published_at DESC, a.created_at DESC',
+  published_asc: '(a.published_at IS NULL), a.published_at ASC, a.created_at ASC'
+};
+
+// Publication-date backfill: articles re-fetched (metadata only) per call.
+// Few, since each is a subrequest (more with redirects) and a slow page.
+export const PUBLISHED_BACKFILL_BATCH = 5;
 
 // Backfill: rows classified per call to POST /api/articles/classify.
 export const CLASSIFY_BATCH = 500;
@@ -51,6 +64,8 @@ export const DONE_STATUSES = ['read', 'reviewed'];
 // Every reading status an article can have.
 export const READING_STATUSES = ['unread', 'reading', 'read', 'reviewed'];
 const DONE_SQL = `COALESCE(a.reading_status, 'unread') IN (${DONE_STATUSES.map(s => `'${s}'`).join(', ')})`;
+// Web articles the publication-date backfill has not looked at yet.
+const PUBLISHED_PENDING_SQL = `a.published_checked_at IS NULL AND a.published_at IS NULL AND COALESCE(a.source, 'web') = 'web' AND a.url LIKE 'http%'`;
 
 // --- FTS5 sync helpers ---
 //
@@ -100,8 +115,9 @@ export function createArticleDb(db) {
       const result = await db.prepare(
         `INSERT INTO articles (url, title, content, excerpt, author, site_name, word_count, reading_time,
          source, zotero_key, doi, authors, item_type, publication, abstract, reading_status,
-         reading_status_updated_at, note, note_updated_at, text_source, content_type, created_at, updated_at)
-         VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`
+         reading_status_updated_at, note, note_updated_at, text_source, content_type,
+         published_at, published_source, published_checked_at, created_at, updated_at)
+         VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`
       ).bind(
         article.url,
         article.title,
@@ -127,6 +143,10 @@ export function createArticleDb(db) {
         note ? now : null,
         hasFullText(article) ? (article.textSource || 'extracted') : null,
         classifyContentType(article.url, article.source || 'web'),
+        article.publishedAt ?? null,
+        article.publishedAt ? (article.publishedSource || 'extracted') : null,
+        // Looked for at save time (found or not): the backfill skips it.
+        now,
         now,
         now
       ).run();
@@ -216,10 +236,11 @@ export function createArticleDb(db) {
         query += ' WHERE ' + conditions.join(' AND ');
       }
 
-      // The Notes view lists what you wrote about most recently first.
-      query += filters.hasNote
-        ? ' GROUP BY a.id ORDER BY a.note_updated_at DESC, a.created_at DESC'
-        : ' GROUP BY a.id ORDER BY a.created_at DESC';
+      // The sort control's order; without one, the Notes view lists what you
+      // wrote about most recently first and the rest newest saved first.
+      const order = SORTS[filters.sort]
+        || (filters.hasNote ? 'a.note_updated_at DESC, a.created_at DESC' : SORTS.saved_desc);
+      query += ` GROUP BY a.id ORDER BY ${order}`;
 
       if (filters.limit) {
         query += ' LIMIT ?';
@@ -258,6 +279,12 @@ export function createArticleDb(db) {
       if (updates.favorite !== undefined) {
         fields.push('favorite = ?');
         params.push(updates.favorite ? 1 : 0);
+      }
+      // A date typed in the reader (ms, or null to clear): 'manual', so the
+      // backfill and later saves never overwrite it.
+      if (updates.publishedAt !== undefined) {
+        fields.push('published_at = ?', 'published_source = ?');
+        params.push(updates.publishedAt, updates.publishedAt === null ? null : 'manual');
       }
       // The reader's choice: stored as an override, never re-classified.
       if (updates.contentType !== undefined) {
@@ -350,7 +377,8 @@ export function createArticleDb(db) {
                 COALESCE(SUM(CASE WHEN ${DONE_SQL} THEN 1 ELSE 0 END), 0) AS done,
                 COALESCE(SUM(a.favorite), 0) AS favorites,
                 COALESCE(SUM(CASE WHEN a.note IS NOT NULL THEN 1 ELSE 0 END), 0) AS notes,
-                COALESCE(SUM(CASE WHEN a.content_type IS NULL AND a.content_type_manual = 0 THEN 1 ELSE 0 END), 0) AS unclassified
+                COALESCE(SUM(CASE WHEN a.content_type IS NULL AND a.content_type_manual = 0 THEN 1 ELSE 0 END), 0) AS unclassified,
+                COALESCE(SUM(CASE WHEN ${PUBLISHED_PENDING_SQL} THEN 1 ELSE 0 END), 0) AS published_pending
          FROM articles a`
       ).first();
       const total = row?.total || 0;
@@ -358,8 +386,30 @@ export function createArticleDb(db) {
       return {
         myList: total - done, done, all: total,
         favorites: row?.favorites || 0, notes: row?.notes || 0,
-        unclassified: row?.unclassified || 0
+        unclassified: row?.unclassified || 0,
+        publishedPending: row?.published_pending || 0
       };
+    },
+
+    // Publication-date backfill: web articles never looked at for a date.
+    async pendingPublishedChecks(limit = PUBLISHED_BACKFILL_BATCH) {
+      const result = await db.prepare(
+        `SELECT a.id, a.url FROM articles a WHERE ${PUBLISHED_PENDING_SQL} ORDER BY a.id DESC LIMIT ?`
+      ).bind(limit).all();
+      return result.results || [];
+    },
+
+    // Record a backfill attempt: the date if one was found (never over a
+    // date already there, manual or not), and that it was tried.
+    async markPublishedChecked(id, publishedAt) {
+      const now = Date.now();
+      if (publishedAt) {
+        await db.prepare(
+          `UPDATE articles SET published_at = ?, published_source = 'extracted', published_checked_at = ?
+           WHERE id = ? AND published_at IS NULL`
+        ).bind(publishedAt, now, id).run();
+      }
+      await db.prepare('UPDATE articles SET published_checked_at = ? WHERE id = ?').bind(now, id).run();
     },
 
     // Backfill: give up to `limit` unclassified articles a content_type with
@@ -505,7 +555,7 @@ export const SET_MAX_ARTICLES = 100;
 // full: also return content and abstract, for the "Analyze in Claude" export.
 // The local model never gets these (it works from summaries).
 export async function getArticleSet(db, { ids, tag, full = false } = {}) {
-  const select = `SELECT a.id, a.title, a.url, a.excerpt, a.site_name, a.created_at,
+  const select = `SELECT a.id, a.title, a.url, a.excerpt, a.site_name, a.created_at, a.published_at,
            a.source, a.author, a.item_type, a.note, a.zotero_key, a.content, a.abstract,
            ai.summary as insight_summary,
            GROUP_CONCAT(t.name) as tags
@@ -513,7 +563,8 @@ export async function getArticleSet(db, { ids, tag, full = false } = {}) {
     LEFT JOIN article_tags at ON a.id = at.article_id
     LEFT JOIN tags t ON at.tag_id = t.id
     LEFT JOIN article_insights ai ON a.id = ai.article_id`;
-  const tail = ` GROUP BY a.id ORDER BY a.created_at ASC LIMIT ${SET_MAX_ARTICLES}`;
+  // Oldest first by publication date where known, else by saving date.
+  const tail = ` GROUP BY a.id ORDER BY COALESCE(a.published_at, a.created_at) ASC, a.created_at ASC LIMIT ${SET_MAX_ARTICLES}`;
 
   if (Array.isArray(ids) && ids.length) {
     const list = ids.slice(0, SET_MAX_ARTICLES);
@@ -538,7 +589,9 @@ export async function getArticleSet(db, { ids, tag, full = false } = {}) {
 // unless full=1 (the Claude export), so the local analysis stays light.
 function withTextFlag(rows, full) {
   return rows.map(row => {
-    const out = { ...row, has_text: hasTextToAnalyse(row) };
+    // text_state: 'full' | 'partial' | 'none', so the Analyze window can say
+    // which articles have only part of their text.
+    const out = { ...row, has_text: hasTextToAnalyse(row), text_state: textState(row) };
     if (!full) { delete out.content; delete out.abstract; }
     return out;
   });
@@ -552,7 +605,7 @@ export async function getExportArticles(db, ids) {
   if (!list.length) return [];
   const result = await db.prepare(
     `SELECT a.id, a.title, a.url, a.excerpt, a.abstract, a.author, a.authors, a.site_name,
-            a.publication, a.created_at, a.source, a.item_type, a.doi,
+            a.publication, a.created_at, a.published_at, a.source, a.item_type, a.doi,
             a.note, a.note_updated_at, a.claude_angle, a.claude_angle_updated_at,
             a.zotero_key, a.zotero_note_key,
             ai.summary AS ai_summary, ai.key_points AS ai_key_points, ai.model_used AS ai_model_used,

@@ -1757,3 +1757,50 @@ textarea {
   padding: 2px 26px 2px 8px;
   font-size: var(--fs-sm);
 }
+
+/* --- List controls: Library segments + the sort control --- */
+.list-controls {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 8px 12px;
+  margin: 0 24px 10px;
+}
+.list-controls .library-segments { margin: 0; flex: 1 1 260px; }
+.sort-control {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  margin-inline-start: auto;
+  font-size: var(--fs-sm);
+  color: var(--ink-soft);
+}
+.sort-control select {
+  width: auto;
+  min-height: 36px;
+  padding: 4px 28px 4px 10px;
+  font-size: var(--fs-sm);
+}
+@media (max-width: 768px) {
+  .list-controls { margin: 0 16px 10px; }
+  .list-controls .library-segments { flex-basis: 100%; }
+  .sort-label { display: none; }
+}
+
+/* Card date: one small muted date; LTR inside RTL cards so "12 Dec 2026"
+   never reorders. */
+.card-date { color: var(--ink-soft); unicode-bidi: isolate; white-space: nowrap; }
+
+/* Reader: dates, "Add publication date", "Replace text" */
+.reader-dates { unicode-bidi: isolate; }
+.reader-link { padding: 0; font-weight: 500; color: var(--ink-soft); }
+.reader-link:hover { color: var(--ink); }
+.reader-link[hidden] { display: none; }
+.reader-date-input { width: auto; min-height: 32px; padding: 2px 8px; font-size: var(--fs-sm); }
+.reader-date-input[hidden] { display: none; }
+.paste-date-label { margin-top: 10px; }
+
+/* Partial text: a quieter notice than "No text saved" */
+.no-text-notice.is-partial { border-inline-start-color: var(--rule-strong); }
+.no-text-notice.is-partial h3 { font-size: var(--fs-sm); font-weight: 600; }
+.set-partial { color: var(--ink-soft); }

@@ -10,6 +10,14 @@ let librarySegment = (() => {
 let currentView = librarySegment;
 let currentTag = null;
 let currentSource = '';
+// List order (the sort control). Remembered across sessions; searches keep
+// their own choice, which can also be Relevance.
+const SORT_KEY = 'keeper_sort';
+const SEARCH_SORT_KEY = 'keeper_search_sort';
+const LIST_SORTS = ['saved_desc', 'saved_asc', 'published_desc', 'published_asc'];
+let currentSort = LIST_SORTS.includes(localStorage.getItem(SORT_KEY)) ? localStorage.getItem(SORT_KEY) : 'saved_desc';
+let currentSearchSort = [...LIST_SORTS, 'relevance'].includes(localStorage.getItem(SEARCH_SORT_KEY)) ? localStorage.getItem(SEARCH_SORT_KEY) : 'relevance';
+let searchResults = null; // the last search's results, in relevance order
 let currentArticle = null;
 let allArticles = [];
 let allTags = [];
@@ -273,6 +281,20 @@ function initEventListeners() {
     });
   });
 
+  // Sort
+  document.getElementById('sortSelect').addEventListener('change', (e) => {
+    if (isSearching()) {
+      currentSearchSort = e.target.value;
+      localStorage.setItem(SEARCH_SORT_KEY, currentSearchSort);
+      if (searchResults) renderArticles(sortArticles(searchResults, currentSearchSort));
+    } else {
+      currentSort = e.target.value;
+      localStorage.setItem(SORT_KEY, currentSort);
+      loadArticles();
+    }
+  });
+  renderSortControl();
+
   // Search
   let searchTimeout;
   document.getElementById('searchInput').addEventListener('input', (e) => {
@@ -345,7 +367,13 @@ function initEventListeners() {
   });
   document.getElementById('zxSendBtn').addEventListener('click', runZoteroExport);
   // No saved text: paste it in the reader; the Claude export asks first.
-  document.getElementById('pasteTextBtn').addEventListener('click', showPasteText);
+  document.getElementById('pasteTextBtn').addEventListener('click', () => showPasteText());
+  document.getElementById('replaceTextBtn').addEventListener('click', () => showPasteText({ replace: true }));
+  document.getElementById('readerDateEditBtn').addEventListener('click', editPublishedDate);
+  document.getElementById('readerPublishedInput').addEventListener('change', savePublishedDate);
+  document.getElementById('readerPublishedInput').addEventListener('blur', () => {
+    setTimeout(() => { document.getElementById('readerPublishedInput').hidden = true; renderReaderDates(); }, 150);
+  });
   document.getElementById('pasteTextCancelBtn').addEventListener('click', renderNoTextNotice);
   document.getElementById('pasteTextSaveBtn').addEventListener('click', savePastedText);
   document.getElementById('noTextCancelBtn').addEventListener('click', () => closeNoTextModal());
@@ -717,6 +745,10 @@ async function loadArticles() {
       url += `&contentType=${encodeURIComponent(currentSource)}`;
     }
 
+    url += `&sort=${currentSort}`;
+    searchResults = null;
+    renderSortControl();
+
     // Counts first-or-alongside, so an empty My list can tell "nothing saved"
     // apart from "everything is done".
     const [response] = await Promise.all([authFetch(url), updateCounts()]);
@@ -735,14 +767,132 @@ async function loadArticles() {
   }
 }
 
+function isSearching() {
+  return !!document.getElementById('searchInput').value.trim();
+}
+
+// The sort control: list sorts, plus Relevance while searching.
+function renderSortControl() {
+  const select = document.getElementById('sortSelect');
+  if (!select) return;
+  const searching = isSearching();
+  let rel = select.querySelector('option[value="relevance"]');
+  if (searching && !rel) {
+    rel = new Option('Relevance', 'relevance');
+    select.prepend(rel);
+  } else if (!searching && rel) {
+    rel.remove();
+  }
+  select.value = searching ? currentSearchSort : currentSort;
+}
+
+// Search results are sorted here (the server returns them by relevance);
+// lists are sorted by the server with the same rules: no publication date
+// goes last.
+function sortArticles(articles, sort) {
+  if (!sort || sort === 'relevance') return articles;
+  const [field, dir] = sort.split('_');
+  const key = field === 'published' ? 'published_at' : 'created_at';
+  const sign = dir === 'asc' ? 1 : -1;
+  return [...articles].sort((a, b) => {
+    const av = a[key], bv = b[key];
+    if (av == null && bv == null) return sign * ((a.created_at || 0) - (b.created_at || 0));
+    if (av == null) return 1;
+    if (bv == null) return -1;
+    return sign * (av - bv) || sign * ((a.created_at || 0) - (b.created_at || 0));
+  });
+}
+
+// --- Dates ---------------------------------------------------------------
+// "12 Dec 2026". Month names spelled out here, not Intl (which writes "Sept"
+// in some locales). Local time.
+const MONTHS = ['Jan', 'Feb', 'Mar', 'Apr', 'May', 'Jun', 'Jul', 'Aug', 'Sep', 'Oct', 'Nov', 'Dec'];
+function formatDay(ms, { year = true } = {}) {
+  const d = new Date(ms);
+  return `${d.getDate()} ${MONTHS[d.getMonth()]}${year ? ` ${d.getFullYear()}` : ''}`;
+}
+
+// The card's one date: published if known, else "Saved 12 Dec" (with the
+// year when it isn't this year).
+function cardDateLabel(article) {
+  if (article.published_at) return { text: formatDay(article.published_at), title: 'Published' };
+  if (!article.created_at) return null;
+  const thisYear = new Date(article.created_at).getFullYear() === new Date().getFullYear();
+  return { text: `Saved ${formatDay(article.created_at, { year: !thisYear })}`, title: `Saved ${formatDay(article.created_at)} · publication date unknown` };
+}
+
+// <input type="date"> value for a stored date (local day).
+function dateInputValue(ms) {
+  if (!ms) return '';
+  const d = new Date(ms);
+  return `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}-${String(d.getDate()).padStart(2, '0')}`;
+}
+
+// Reader: "Published 12 Dec 2026 · Saved 14 Dec 2026", and a link to add or
+// change the publication date (stored as 'manual').
+function renderReaderDates() {
+  const a = currentArticle;
+  const el = document.getElementById('readerDates');
+  const btn = document.getElementById('readerDateEditBtn');
+  if (!a) return;
+  const parts = [];
+  if (a.published_at) parts.push(`Published ${formatDay(a.published_at)}`);
+  if (a.created_at) parts.push(`Saved ${formatDay(a.created_at)}`);
+  el.textContent = parts.join(' · ');
+  el.title = a.published_at && a.published_source === 'manual' ? 'Publication date entered by you' : '';
+  const editing = !document.getElementById('readerPublishedInput').hidden;
+  btn.hidden = a.source === 'vibe' || editing;
+  btn.textContent = a.published_at ? 'Edit date' : 'Add publication date';
+}
+
+function editPublishedDate() {
+  if (!currentArticle) return;
+  const input = document.getElementById('readerPublishedInput');
+  input.value = dateInputValue(currentArticle.published_at);
+  input.max = dateInputValue(Date.now());
+  input.hidden = false;
+  document.getElementById('readerDateEditBtn').hidden = true;
+  input.focus();
+  if (typeof input.showPicker === 'function') { try { input.showPicker(); } catch { /* needs a gesture */ } }
+}
+
+async function savePublishedDate(e) {
+  const article = currentArticle;
+  if (!article) return;
+  const value = e.target.value;
+  if (value === dateInputValue(article.published_at)) return;
+  try {
+    const res = await authFetch(`/api/articles/${article.id}`, {
+      method: 'PATCH',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ published_at: value || null })
+    });
+    const body = await res.json().catch(() => ({}));
+    if (!res.ok) throw new Error(body.error || `server answered ${res.status}`);
+    article.published_at = body.published_at;
+    article.published_source = body.published_source;
+    for (const r of [allArticles.find(x => x.id === article.id), searchResults && searchResults.find(x => x.id === article.id)]) {
+      if (r) { r.published_at = body.published_at; r.published_source = body.published_source; }
+    }
+    showToast(value ? `Published ${formatDay(body.published_at)}` : 'Publication date removed', { saved: true });
+    e.target.hidden = true;
+    if (currentArticle === article) renderReaderDates();
+    if (isSearching()) { if (searchResults) renderArticles(sortArticles(searchResults, currentSearchSort)); }
+    else loadArticles();
+  } catch (error) {
+    showToast("Couldn't save the date: " + error.message);
+  }
+}
+
 async function searchArticles(query) {
   const list = document.getElementById('articlesList');
   list.innerHTML = '<div class="loading">Searching...</div>';
 
   try {
     const response = await authFetch(`/api/articles/search?q=${encodeURIComponent(query)}`);
-    const articles = await response.json();
-    renderArticles(articles);
+    searchResults = await response.json();
+    renderSortControl();
+    renderArticles(sortArticles(searchResults, currentSearchSort));
   } catch (error) {
     list.innerHTML = '<div class="error">Search failed</div>';
   }
@@ -808,6 +958,7 @@ function renderArticles(articles) {
       <div class="article-meta">
         ${sourceBadge}
         ${article.site_name || article.publication ? `<span>${escapeHtml(article.site_name || article.publication)}</span>` : ''}
+        ${(() => { const d = cardDateLabel(article); return d ? `<span class="card-date" dir="ltr" title="${escapeHtml(d.title)}">${escapeHtml(d.text)}</span>` : ''; })()}
         ${article.reading_time ? `<span>${article.reading_time} min</span>` : ''}
         ${noText ? '<span class="no-text-badge" title="The site blocked the download; open the article to paste its text">No text saved</span>' : ''}
         ${statusBadge}
@@ -944,6 +1095,9 @@ async function openReader(id) {
       ? currentArticle.content_type
       : KeeperContentType.classify(currentArticle.url, currentArticle.source);
     document.getElementById('readerTypeWrap').style.display = currentArticle.source === 'vibe' ? 'none' : '';
+    document.getElementById('readerPublishedInput').hidden = true;
+    renderReaderDates();
+    document.getElementById('replaceTextBtn').hidden = currentArticle.source === 'vibe';
 
     // Hide article-specific features for vibe entries
     const isVibe = currentArticle.source === 'vibe';
@@ -1140,6 +1294,11 @@ async function sendArticleToClaude({ confirmed = false } = {}) {
   if (!currentArticle) return;
   if (!confirmed && !KeeperText.hasTextToAnalyse(currentArticle)) {
     // Paste first, or send title and link only? (closeNoTextModal decides)
+    const partial = KeeperText.textState(currentArticle) === 'partial';
+    document.getElementById('noTextModalTitle').textContent = partial ? 'Only part of the text saved' : 'No saved text';
+    document.getElementById('noTextModalText').textContent = partial
+      ? 'Only part of this article seems to have been saved. Paste the full text first, or send what was saved?'
+      : 'This article has no saved text. Paste it first, or send title and link only?';
     document.getElementById('noTextModal').classList.remove('hidden');
     document.getElementById('noTextPasteBtn').focus();
     return;
@@ -1225,19 +1384,37 @@ function renderReaderBody() {
   document.getElementById('readerTime').textContent = a.reading_time ? `${a.reading_time} min read` : '';
 }
 
+// No text, or (KeeperText.isPartialText) only part of it: a teaser, a lead
+// above a paywall. Both offer the paste box; "Replace text" opens it anyway.
 function renderNoTextNotice() {
   const notice = document.getElementById('noTextNotice');
-  const show = !!currentArticle && currentArticle.source !== 'vibe' && !KeeperText.hasTextToAnalyse(currentArticle);
+  const a = currentArticle;
+  const show = !!a && a.source !== 'vibe' && !KeeperText.hasTextToAnalyse(a);
+  const partial = show && KeeperText.textState(a) === 'partial';
   notice.hidden = !show;
+  notice.classList.toggle('is-partial', partial);
+  document.getElementById('noTextHeading').textContent = partial
+    ? 'Only part of this article seems to have been saved'
+    : 'No text saved from this site';
+  document.getElementById('noTextMessage').textContent = partial
+    ? 'Summarize and the research angle need the whole text. Open the original, copy the article and paste it here; it replaces what was saved.'
+    : 'The site blocked Keeper, so only the title and link are saved. Summarize and the research angle need the text: open the original, copy the article and paste it here.';
+  document.getElementById('pasteTextBtn').textContent = partial ? 'Paste the full text' : 'Paste the text';
   document.getElementById('noTextView').hidden = false;
   document.getElementById('noTextEdit').hidden = true;
 }
 
-function showPasteText() {
+function showPasteText({ replace = false } = {}) {
   const notice = document.getElementById('noTextNotice');
+  const hasText = !!currentArticle && KeeperText.hasFullText(currentArticle);
   notice.hidden = false;
   document.getElementById('noTextView').hidden = true;
   document.getElementById('noTextEdit').hidden = false;
+  document.getElementById('pasteTextLabel').textContent = (replace || hasText)
+    ? 'The full text — it replaces what was saved'
+    : "The article's text";
+  document.getElementById('pastePublishedInput').value = dateInputValue(currentArticle && currentArticle.published_at);
+  document.getElementById('pastePublishedInput').max = dateInputValue(Date.now());
   const input = document.getElementById('pasteTextInput');
   notice.scrollIntoView({ block: 'start', behavior: 'smooth' });
   input.focus({ preventScroll: true });
@@ -1249,12 +1426,16 @@ async function savePastedText() {
   const text = document.getElementById('pasteTextInput').value.trim();
   if (!text) { showToast('Paste the text first'); return; }
   const btn = document.getElementById('pasteTextSaveBtn');
+  const date = document.getElementById('pastePublishedInput').value;
+  const payload = { text };
+  // The date field starts at the stored date; send it only if it changed.
+  if (date !== dateInputValue(currentArticle.published_at)) payload.published_at = date || null;
   btn.disabled = true;
   try {
     const res = await authFetch(`/api/articles/${articleId}/text`, {
       method: 'PUT',
       headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify({ text })
+      body: JSON.stringify(payload)
     });
     const body = await res.json().catch(() => ({}));
     if (!res.ok) throw new Error(body.error || `server answered ${res.status}`);
@@ -1263,6 +1444,7 @@ async function savePastedText() {
       currentArticle = { ...currentArticle, ...body };
       renderReaderBody();
       renderNoTextNotice();
+      renderReaderDates();
       const insights = document.getElementById('insightsContent');
       if (insights && insights.querySelector('.no-text-inline')) insights.innerHTML = emptyInsightsHtml();
     }
@@ -1293,8 +1475,12 @@ function renderSetNoText(articles) {
   const box = document.getElementById('setNoText');
   const rows = articles.map((a, i) => ({ a, n: i + 1 })).filter(({ a }) => a.has_text === false);
   if (!rows.length) { box.hidden = true; box.innerHTML = ''; return; }
-  box.innerHTML = `<p><strong>No text saved for ${rows.length === 1 ? 'one article' : `${rows.length} articles`}</strong> — the AI and Claude will see only ${rows.length === 1 ? 'its' : 'their'} title and link. Open ${rows.length === 1 ? 'it' : 'each'} to paste the text first:</p>
-    <ul>${rows.map(({ a, n }) => `<li>[${n}] <button type="button" class="link-btn" onclick="openFromSet(${a.id})" dir="${textDir(a.title || '')}">${escapeHtml(a.title || 'Untitled')}</button></li>`).join('')}</ul>`;
+  const item = ({ a, n }) => `<li>[${n}] <button type="button" class="link-btn" onclick="openFromSet(${a.id})" dir="${textDir(a.title || '')}">${escapeHtml(a.title || 'Untitled')}</button>${a.text_state === 'partial' ? ' <span class="set-partial">(only part saved)</span>' : ''}</li>`;
+  const partial = rows.filter(({ a }) => a.text_state === 'partial').length;
+  const lead = partial === rows.length
+    ? `<strong>Only part of the text saved for ${rows.length === 1 ? 'one article' : `${rows.length} articles`}</strong> — the AI and Claude will treat ${rows.length === 1 ? 'it' : 'them'} as having no text.`
+    : `<strong>No full text for ${rows.length === 1 ? 'one article' : `${rows.length} articles`}</strong> — the AI and Claude will see only ${rows.length === 1 ? 'its' : 'their'} title and link${partial ? ' (or the part that was saved)' : ''}.`;
+  box.innerHTML = `<p>${lead} Open ${rows.length === 1 ? 'it' : 'each'} to paste the text first:</p><ul>${rows.map(item).join('')}</ul>`;
   box.hidden = false;
 }
 
@@ -1689,6 +1875,7 @@ async function updateCounts() {
     document.getElementById('segAllCount').textContent = counts.all ?? (counts.myList + counts.done);
     document.getElementById('notesCount').textContent = counts.notes ?? 0;
     if (counts.unclassified > 0) classifyBackfill();
+    if (counts.publishedPending > 0) publishedBackfill();
   } catch {
     // Counts are decoration; a failure here should not break the list.
   }
@@ -1712,6 +1899,28 @@ async function classifyBackfill() {
   } catch {
     // Try again on the next page load.
   }
+}
+
+// Publication dates for articles saved before dates were extracted: the
+// server re-fetches page metadata a few at a time (blocked sites are skipped
+// quietly). Once per page load, in the background.
+let publishedBackfillStarted = false;
+async function publishedBackfill() {
+  if (publishedBackfillStarted) return;
+  publishedBackfillStarted = true;
+  let found = 0;
+  try {
+    for (let i = 0; i < 400; i++) {
+      const res = await authFetch('/api/articles/published-backfill', { method: 'POST' });
+      if (!res.ok) break;
+      const body = await res.json();
+      found += body.found || 0;
+      if (!body.remaining || !body.checked) break;
+    }
+  } catch {
+    // Try again on the next page load.
+  }
+  if (found && currentSort.startsWith('published') && !isSearching()) loadArticles();
 }
 
 function typeFilterLabel() {

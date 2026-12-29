@@ -86,7 +86,7 @@ test('list({done}) splits the library by reading status; counts() agree', { skip
   assert.deepEqual(urls(await db.list({ done: true })), ['read', 'reviewed']);
   assert.equal((await db.list({})).length, 6);
 
-  const { unclassified, ...counts } = await db.counts();
+  const { unclassified, publishedPending, ...counts } = await db.counts();
   assert.deepEqual(counts, { myList: 4, done: 2, all: 6, favorites: 2, notes: 0 });
 });
 

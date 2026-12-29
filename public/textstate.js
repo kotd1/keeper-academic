@@ -47,11 +47,62 @@
     return true;
   }
 
+  // --- Partial extractions ---------------------------------------------------
+  // Text was saved, but it looks like only part of the article: a teaser, a
+  // lead paragraph above a paywall, or a page of headings and links that
+  // Readability kept. The reader then offers "Paste the full text", and the
+  // model features treat it like no text.
+  //
+  //  - fewer than PARTIAL_MIN_WORDS words in all, or
+  //  - fewer than PARTIAL_MIN_PROSE_BLOCKS paragraphs of real prose (a block
+  //    with at least PROSE_BLOCK_MIN_WORDS words outside headings and links)
+  //    and under PARTIAL_PROSE_WORDS words of prose — so one long pasted
+  //    paragraph still counts as full text, or
+  //  - prose makes up under PARTIAL_PROSE_SHARE of the words (mostly
+  //    headings and link lists).
+  const PARTIAL_MIN_WORDS = 150;
+  const PROSE_BLOCK_MIN_WORDS = 20;
+  const PARTIAL_MIN_PROSE_BLOCKS = 3;
+  const PARTIAL_PROSE_WORDS = 300;
+  const PARTIAL_PROSE_SHARE = 0.4;
+
+  function proseStats(html) {
+    const source = String(html || '')
+      .replace(/<(script|style|noscript)[\s\S]*?<\/\1>/gi, ' ')
+      .replace(/<(h[1-6])\b[\s\S]*?<\/\1>/gi, '\u0001')   // headings: not prose
+      .replace(/<a\b[\s\S]*?<\/a>/gi, ' ')                  // link text: not prose
+      .replace(/<\/(p|li|div|blockquote|section|article|pre|td|figcaption)>|<br\s*\/?>\s*<br\s*\/?>/gi, '\u0001');
+    let blocks = 0;
+    let words = 0;
+    for (const part of source.split('\u0001')) {
+      const n = countWords(plainText(part));
+      if (n >= PROSE_BLOCK_MIN_WORDS) { blocks++; words += n; }
+    }
+    return { blocks, words };
+  }
+
+  // True when text was saved but seems to be only part of the article.
+  function isPartialText(article) {
+    if (!hasFullText(article)) return false;
+    const total = countWords(plainText(article.content));
+    if (total < PARTIAL_MIN_WORDS) return true;
+    const prose = proseStats(article.content);
+    if (prose.blocks < PARTIAL_MIN_PROSE_BLOCKS && prose.words < PARTIAL_PROSE_WORDS) return true;
+    return prose.words < total * PARTIAL_PROSE_SHARE;
+  }
+
+  // 'full' | 'partial' | 'none' — what the reader and the exports say.
+  function textState(article) {
+    if (!hasFullText(article)) return 'none';
+    return isPartialText(article) ? 'partial' : 'full';
+  }
+
   // Something a model can read: the full text, or else a paper's abstract
   // (Zotero items often have only that). The excerpt never counts — for a
-  // blocked site it is "content unavailable (blocked by site)".
+  // blocked site it is "content unavailable (blocked by site)". A partial
+  // extraction counts as no text.
   function hasTextToAnalyse(article) {
-    return hasFullText(article) || !!String((article && article.abstract) || '').trim();
+    return textState(article) === 'full' || !!String((article && article.abstract) || '').trim();
   }
 
   // A stand-in excerpt (buildFallback's "… content unavailable (blocked by
@@ -83,5 +134,5 @@
     return t ? t.split(/\s+/).length : 0;
   }
 
-  root.KeeperText = { hasFullText, hasTextToAnalyse, isPlaceholderExcerpt, pastedTextToHtml, plainText, countWords };
+  root.KeeperText = { hasFullText, hasTextToAnalyse, isPartialText, textState, isPlaceholderExcerpt, pastedTextToHtml, plainText, countWords, PARTIAL_MIN_WORDS };
 })(typeof window !== 'undefined' ? window : globalThis);

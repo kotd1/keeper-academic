@@ -39,7 +39,7 @@ const BLOCKED = {
   created_at: Date.UTC(2026, 11, 1)
 };
 const LONG_TEXT = 'Platform workers organise across borders. '.repeat(40);
-const WITH_TEXT = { ...BLOCKED, title: 'Readable story', content: `<p>${LONG_TEXT}</p>`, excerpt: 'Platform workers organise.' };
+const WITH_TEXT = { ...BLOCKED, title: 'Readable story', content: `<p>${LONG_TEXT}</p><p>${LONG_TEXT}</p><p>${LONG_TEXT}</p>`, excerpt: 'Platform workers organise.' };
 
 // --- hasFullText() ---
 
@@ -143,7 +143,7 @@ test('local set analysis prompt: lists articles with no text and drops the stand
   ];
   await O.generateSetAnalysis(rows, 'platforms');
   assert.ok(sent, 'the model was called');
-  assert.match(sent, /No text was saved for \[2\]/);
+  assert.match(sent, /No full text was saved for \[2\]/);
   assert.match(sent, /Do not guess what those articles say/);
   assert.doesNotMatch(sent, /content unavailable/i);
 });

@@ -27,14 +27,17 @@ function load(file, extra = {}) {
 const { KeeperClaude } = load('claudeprompt.js');
 const { Ollama } = load('ollama.js', { localStorage: { getItem: () => null, setItem() {} } });
 
+// Enough prose to count as full text (KeeperText.isPartialText).
+const PROSE = ' Nurses describe the night shift with the robot as quieter but lonelier than before.'.repeat(4);
 const ARTICLE = {
   title: 'Robots in the ward',
   site_name: 'Example News',
   url: 'https://news.example/robots',
   created_at: Date.UTC(2026, 10, 3),
+  published_at: Date.UTC(2026, 10, 1),
   note: 'I think this is about labour, not tech.',
   claude_angle: 'SHOULD NOT APPEAR',
-  content: '<p>First paragraph.</p><p>Second paragraph.</p>'
+  content: `<p>First paragraph.${PROSE}</p><p>Second paragraph.${PROSE}</p><p>Third paragraph.${PROSE}</p>`
 };
 
 test('article prompt: prose instructions, profile, metadata, take, full text — not Claude\'s angle', () => {
@@ -44,9 +47,10 @@ test('article prompt: prose instructions, profile, metadata, take, full text —
   assert.match(p, /readable prose, not JSON/);
   assert.doesNotMatch(p, /Respond with ONLY valid JSON/);
   assert.match(p, /for orientation only:\nI study care work\./);
-  assert.match(p, /Title: Robots in the ward\nSource: Example News\nURL: https:\/\/news\.example\/robots\nSaved: 2026-11-03/);
+  assert.match(p, /Title: Robots in the ward\nSource: Example News\nURL: https:\/\/news\.example\/robots\nPublished: 2026-11-01\nSaved: 2026-11-03/);
   assert.match(p, /My take \(the reader's own note, not part of the text\):\nI think this is about labour, not tech\./);
-  assert.match(p, /Full text:\n\nFirst paragraph\.\n\nSecond paragraph\./);
+  assert.match(p, /Full text:\n\nFirst paragraph\. Nurses[^\n]*\n\nSecond paragraph\./);
+  assert.doesNotMatch(p, /PARTIAL|Only part/);
   assert.doesNotMatch(p, /SHOULD NOT APPEAR/);
   assert.ok(p.indexOf('for orientation only') < p.indexOf('Title:'), 'instructions and profile come first');
 });
@@ -70,7 +74,7 @@ test('without full text the prompt warns first and leaves the excerpt out', () =
 test('set prompt contains each URL, summary, take and the article text', () => {
   const p = KeeperClaude.setPrompt([
     { title: 'One', site_name: 'A', url: 'https://a.example/one', created_at: Date.UTC(2026, 0, 1),
-      insight_summary: 'Summary one.', note: 'Take one.', content: '<p>Body of one.</p><p>More of one.</p>' },
+      insight_summary: 'Summary one.', note: 'Take one.', content: `<p>Body of one.${PROSE}</p><p>More of one.${PROSE}</p><p>End of one.${PROSE}</p>` },
     { title: 'Two', site_name: 'B', url: 'https://b.example/two', created_at: Date.UTC(2026, 0, 2),
       excerpt: 'Teaser two.', content: '<p>Content could not be fetched (site blocked access). <a href="https://b.example/two">Open original article</a></p>' },
     { title: 'Three', url: 'keeper://vibe/x', abstract: 'Abstract three.' }
@@ -79,10 +83,10 @@ test('set prompt contains each URL, summary, take and the article text', () => {
   assert.match(p, /for orientation only:\nI study care work\./);
   assert.doesNotMatch(p, /full texts are not included/);
   assert.match(p, /All texts are complete\./);
-  assert.match(p, /## \[1\] One\nA · saved 2026-01-01\nURL: https:\/\/a\.example\/one\n\nSummary: Summary one\.\n\nMy take: Take one\.\n\nFull text:\n\nBody of one\.\n\nMore of one\./);
-  assert.match(p, /## \[2\] Two\nB · saved 2026-01-02\nURL: https:\/\/b\.example\/two\n\nText: not included — no text was saved \(only the URL\)\./, 'the fetch-failed placeholder is not text');
+  assert.match(p, /## \[1\] One\nA · published: unknown · saved 2026-01-01\nURL: https:\/\/a\.example\/one\n\nSummary: Summary one\.\n\nMy take: Take one\.\n\nFull text:\n\nBody of one\. Nurses[^\n]*\n\nMore of one\./);
+  assert.match(p, /## \[2\] Two\nB · published: unknown · saved 2026-01-02\nURL: https:\/\/b\.example\/two\n\nText: not included — no text was saved \(only the URL\)\./, 'the fetch-failed placeholder is not text');
   assert.match(p, /NO TEXT for this article — only title, source and URL[\s\S]*- \[2\] Two/);
-  assert.match(p, /## \[3\] Three\n\nAbstract \(no full text saved\):\n\nAbstract three\./);
+  assert.match(p, /## \[3\] Three\npublished: unknown\n\nAbstract \(no full text saved\):\n\nAbstract three\./);
   assert.doesNotMatch(p, /keeper:\/\//);
   assert.match(p, /not JSON/);
 });
@@ -196,4 +200,23 @@ test('Claude\'s angle is stored apart from the note and capped', { skip }, async
   a = await articles.findById(id);
   assert.equal(a.claude_angle, null);
   assert.equal(a.claude_angle_updated_at, null);
+});
+
+// --- Partial text ---------------------------------------------------------------
+
+test('partial text: the article prompt warns first and labels the text', () => {
+  const p = KeeperClaude.articlePrompt({ ...ARTICLE, content: '<p>Only the opening paragraph made it past the paywall.</p>' }, 'Instructions.');
+  assert.ok(p.startsWith(KeeperClaude.PARTIAL_TEXT_NOTE + '\n\nInstructions.'));
+  assert.match(p, /Partial text \(only part of the article was saved\):\n\nOnly the opening paragraph/);
+});
+
+test('partial text in a set is named in the header; dates show per article', () => {
+  const p = KeeperClaude.setPrompt([
+    { title: 'Full', url: 'https://a.example/1', published_at: Date.UTC(2025, 4, 6), created_at: Date.UTC(2026, 0, 1), content: ARTICLE.content },
+    { title: 'Teaser', url: 'https://a.example/2', created_at: Date.UTC(2026, 0, 2), content: '<p>A teaser of twelve words or so, then the paywall.</p>' }
+  ]);
+  assert.match(p, /PARTIAL TEXT: only part of this article was saved, so do not treat it as complete: \[2\]\./);
+  assert.match(p, /## \[1\] Full\npublished 2025-05-06 · saved 2026-01-01/);
+  assert.match(p, /## \[2\] Teaser\npublished: unknown · saved 2026-01-02/);
+  assert.match(p, /in order of publication where the date is known/);
 });
